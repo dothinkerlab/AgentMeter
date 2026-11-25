@@ -16,8 +16,10 @@ struct MenuBarContentView: View {
             header
             Divider().overlay(Color.menuSeparator)
             ScrollView(.vertical) {
-                content
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: 8) {
+                    content
+                    ServiceAccountRows()
+                }.frame(maxWidth: .infinity)
             }
             .frame(maxHeight: 560)
             Divider().overlay(Color.menuSeparator)

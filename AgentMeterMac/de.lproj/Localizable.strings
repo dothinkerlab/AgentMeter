@@ -325,3 +325,31 @@
 "已入队，正在载入原会话以启动已有队列…" = "Eingereiht. Die ursprüngliche Unterhaltung wird geladen, um ihre vorhandene Warteschlange zu starten…";
 
 "已入队（%@），无法载入原会话。请在 Codex 打开该会话，不要重复发送。" = "Eingereiht (%@), aber die ursprüngliche Unterhaltung konnte nicht geladen werden. Öffne sie in Codex und sende nicht erneut.";
+
+"多账号" = "Mehrere Konten";
+"添加账号" = "Konto hinzufügen";
+"账号名称" = "Kontoname";
+"删除账号" = "Konto entfernen";
+"删除此账号及其本地凭据？" = "Dieses Konto und seine lokalen Zugangsdaten entfernen?";
+"重命名" = "Umbenennen";
+"重新登录" = "Erneut anmelden";
+"登录" = "Anmelden";
+"服务商" = "Anbieter";
+"确认添加" = "Bestätigen und hinzufügen";
+"验证账号" = "Konto prüfen";
+"刷新额度" = "Kontingent aktualisieren";
+"检查 Mac 同步" = "Mac-Sync prüfen";
+"为同一服务添加工作、个人等账号，分别查看额度。关闭后保留已添加的账号并暂停刷新。" = "Arbeits- und Privatkonten getrennt anzeigen. Beim Ausschalten bleiben zusätzliche Konten gespeichert und ihre Aktualisierung pausiert.";
+"服务账号" = "Dienstkonto";
+"请选择服务账号" = "Dienstkonto auswählen";
+"账号配置根目录" = "Profilordner des Kontos";
+"Account ID（可选）" = "Konto-ID (optional)";
+"同步套餐账号到 iCloud" = "Abokonten mit iCloud synchronisieren";
+"使用一台 Mac 发布套餐额度。同一 Apple ID 的 iPhone 开启多账号后可查看。" = "Ein Mac veröffentlicht die Abokontingente. Aktiviere mehrere Konten auf einem iPhone mit derselben Apple-ID.";
+"验证失败，请检查账号凭据或稍后重试。" = "Konto konnte nicht geprüft werden. Zugangsdaten prüfen oder später erneut versuchen.";
+"无法保存账号。" = "Konto konnte nicht gespeichert werden.";
+"无法读取本机账号，请解锁设备后重试。" = "Lokale Konten konnten nicht gelesen werden. Gerät entsperren und erneut versuchen.";
+"无法刷新 Mac 账号。" = "Mac-Konten konnten nicht aktualisiert werden.";
+"无法保存账号显示数据。" = "Kontodaten konnten nicht gespeichert werden.";
+"多账号 iCloud 同步未完成。" = "Kontosynchronisierung mit iCloud steht aus.";
+"无法连接 iCloud。" = "Verbindung zu iCloud fehlgeschlagen.";

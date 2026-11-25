@@ -185,6 +185,7 @@ private struct MacGeneralSettingsView: View {
 
     var body: some View {
         Form {
+            ServiceAccountSettings(hasPro: false)
             Section(L10n.string("菜单栏")) {
                 Toggle(L10n.string("菜单栏显示百分比"), isOn: $model.showsStatusPercentage)
                 Toggle(L10n.string("隐藏 48 小时未更新服务"), isOn: $model.hidesInactiveTools)

@@ -60,7 +60,7 @@ struct SubscriptionRequestPolicyTests {
                 service: adapter.product.source, credentialIdentity: identity, send: { try await network.send($0) })
         }
         #expect(await network.calls == 1)
-        let persisted = try #require(defaults.data(forKey: "subscriptionRequest.v1.ark_coding_plan_api"))
+        let persisted = try #require(defaults.data(forKey: "subscriptionRequest.v2.ark_coding_plan_api"))
         #expect(!String(decoding: persisted, as: UTF8.self).contains("test-secret"))
         await network.configure(200)
         _ = try await coordinator.data(for: adapter.request(credentials: credentials, now: clock.now()),
@@ -113,11 +113,17 @@ struct SubscriptionRequestPolicyTests {
         } catch let error as ProviderRequestFailure {
             #expect(!error.isRateLimited && error.retryAt == clock.now() + 3600)
         }
-        let stored = try #require(defaults.data(forKey: "subscriptionRequest.v1.claudeCode"))
+        let stored = try #require(defaults.data(forKey: "subscriptionRequest.v2.claudeCode"))
         #expect(!String(decoding: stored, as: UTF8.self).contains("old-secret"))
         request.setValue("Bearer new-secret", forHTTPHeaderField: "Authorization")
         await network.configure(200)
         _ = try await coordinator.data(for: request, service: "claudeCode", send: { try await network.send($0) })
+        #expect(await network.calls == 2)
+        request.setValue("Bearer old-secret", forHTTPHeaderField: "Authorization")
+        let restored = SubscriptionRequestCoordinator(defaults: UserDefaults(suiteName: suite)!, now: { clock.now() })
+        await #expect(throws: ProviderRequestFailure.self) {
+            try await restored.data(for: request, service: "claudeCode", send: { try await network.send($0) })
+        }
         #expect(await network.calls == 2)
     }
 

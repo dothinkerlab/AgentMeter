@@ -6,6 +6,7 @@ import Security
 /// cannot accidentally reuse one another's keys through iCloud Keychain.
 public enum ProviderCredentialStore {
     public enum Kind: String, Sendable, CaseIterable {
+        case serviceAccounts = "AgentMeter.NamedServiceAccounts.v1"
         case kimiCode = "KimiCode-credentials"
         case glmCoding = "GLMCoding-credentials"
         case arkCoding = "ArkCodingPlan-credentials"

@@ -571,3 +571,31 @@
 
 "安装独立 Antigravity CLI（agy）并登录个人 Google 账号。开启监控会通过私有 iCloud 同步额度到同一 Apple ID 的 iPhone 和 Watch，关闭会清除云端额度。请只在一台 Mac 上开启。" = "Install the standalone Antigravity CLI (agy) and sign in to your personal Google account. Monitoring syncs quota through private iCloud to iPhone and Apple Watch on the same Apple Account. Turning it off clears the iCloud quota. Enable it on one Mac only.";
 "暂时无法同步 Antigravity，将自动重试。请检查 iCloud 登录和网络。" = "Antigravity sync is temporarily unavailable. AgentMeter will retry. Check your iCloud sign-in and network.";
+
+"多账号" = "Multiple accounts";
+"添加账号" = "Add account";
+"账号名称" = "Account name";
+"删除账号" = "Remove account";
+"删除此账号及其本地凭据？" = "Remove this account and its local credentials?";
+"重命名" = "Rename";
+"重新登录" = "Sign in again";
+"登录" = "Sign in";
+"服务商" = "Provider";
+"确认添加" = "Confirm and add";
+"验证账号" = "Verify account";
+"刷新额度" = "Refresh usage";
+"检查 Mac 同步" = "Check Mac sync";
+"为同一服务添加工作、个人等账号，分别查看额度。关闭后保留已添加的账号并暂停刷新。" = "Track work and personal accounts separately. Turning this off keeps additional accounts and pauses their updates.";
+"服务账号" = "Service account";
+"请选择服务账号" = "Select a service account";
+"账号配置根目录" = "Account profile directory";
+"Account ID（可选）" = "Account ID (optional)";
+"同步套餐账号到 iCloud" = "Sync plan accounts to iCloud";
+"使用一台 Mac 发布套餐额度。同一 Apple ID 的 iPhone 开启多账号后可查看。" = "Use one Mac to publish plan quotas. Enable multiple accounts on an iPhone using the same Apple ID to see them.";
+"验证失败，请检查账号凭据或稍后重试。" = "Could not verify this account. Check its credentials or try again later.";
+"无法保存账号。" = "Could not save the account.";
+"无法读取本机账号，请解锁设备后重试。" = "Could not read local accounts. Unlock this device and try again.";
+"无法刷新 Mac 账号。" = "Could not refresh Mac accounts.";
+"无法保存账号显示数据。" = "Could not save account usage.";
+"多账号 iCloud 同步未完成。" = "Account sync with iCloud is pending.";
+"无法连接 iCloud。" = "Could not connect to iCloud.";

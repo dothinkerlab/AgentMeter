@@ -260,6 +260,7 @@ final class AppModel: ObservableObject {
     }
 
     func collectNow(manualRefresh: Bool = false) async {
+        async let namedRefresh: Void = ServiceAccounts.shared.refreshAll(manualRefresh ? .manual : .automatic)
         async let antigravity: Void = antigravityController.collect(force: manualRefresh)
         // Claude/Codex 正在采集时仍刷新 DeepSeek。设置页保存/删除 key 会触发这里,
         // 不能因全局采集锁而丢掉这次旁路刷新。
@@ -276,7 +277,7 @@ final class AppModel: ObservableObject {
             async let typesafe: Void = typeSafeController.collect()
             async let cursorTeam: Void = collectCursorTeam()
             async let extended: Void = collectCurrentExtendedProviders()
-            _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity)
+            _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity, namedRefresh)
             return
         }
         isCollecting = true
@@ -297,7 +298,7 @@ final class AppModel: ObservableObject {
         async let extended: Void = collectCurrentExtendedProviders()
         results = await legacyResults
         await codexMonitoring
-        _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity)
+        _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity, namedRefresh)
         lastCollectedAt = Date()
         isCollecting = false
         if fiveHourResetNotificationsEnabled {

@@ -48,7 +48,6 @@ public actor SubscriptionRequestCoordinator {
             Self.logger.notice("service=\(service, privacy: .public) event=cooldown http=\(failure.httpStatus) retryAt=\(retryAt.timeIntervalSince1970)")
             throw failure
         }
-        save(state, service: service)
         let id = UUID()
         let task = Task { try await self.perform(request, service: service, state: state, send: send) }
         flights[flightKey] = Flight(id: id, task: task)
@@ -85,27 +84,35 @@ public actor SubscriptionRequestCoordinator {
         }
     }
 
+    private func states(for service: String) -> [String: State] {
+        do {
+            if let data = defaults.data(forKey: "subscriptionRequest.v2.\(service)") {
+                return try JSONDecoder().decode([String: State].self, from: data)
+            }
+            if let legacy = defaults.data(forKey: "subscriptionRequest.v1.\(service)") {
+                let state = try JSONDecoder().decode(State.self, from: legacy)
+                return [state.identity: state]
+            }
+        } catch { Self.logger.error("service=\(service, privacy: .public) event=cache_decode_failed") }
+        return [:]
+    }
+
     private func load(service: String, identity: String) -> State {
-        if let data = defaults.data(forKey: "subscriptionRequest.v1.\(service)") {
-            do {
-                let state = try JSONDecoder().decode(State.self, from: data)
-                if state.identity == identity { return state }
-            } catch { Self.logger.error("service=\(service, privacy: .public) event=cache_decode_failed") }
-        }
-        return State(identity: identity)
+        states(for: service)[identity] ?? State(identity: identity)
     }
 
     private func commit(_ state: State, service: String) {
-        // A completion for a replaced credential must not restore its old cooldown.
-        guard let data = defaults.data(forKey: "subscriptionRequest.v1.\(service)") else { return }
+        // Each credential has its own in-flight task and retry deadline. Keep
+        // recent failures after their deadline so consecutive 429s still back off.
+        let cutoff = now().addingTimeInterval(-86_400)
+        var states = states(for: service).filter { ($0.value.failure?.retryAt ?? .distantPast) >= cutoff }
+        if state.failure?.retryAt != nil { states[state.identity] = state }
+        else { states.removeValue(forKey: state.identity) }
+        let key = "subscriptionRequest.v2.\(service)"
         do {
-            guard try JSONDecoder().decode(State.self, from: data).identity == state.identity else { return }
-            save(state, service: service)
-        } catch { Self.logger.error("service=\(service, privacy: .public) event=cache_decode_failed") }
-    }
-
-    private func save(_ state: State, service: String) {
-        do { defaults.set(try JSONEncoder().encode(state), forKey: "subscriptionRequest.v1.\(service)") }
-        catch { Self.logger.error("service=\(service, privacy: .public) event=cache_encode_failed") }
+            if states.isEmpty { defaults.removeObject(forKey: key) }
+            else { defaults.set(try JSONEncoder().encode(states), forKey: key) }
+            defaults.removeObject(forKey: "subscriptionRequest.v1.\(service)")
+        } catch { Self.logger.error("service=\(service, privacy: .public) event=cache_encode_failed") }
     }
 }

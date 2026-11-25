@@ -325,3 +325,31 @@
 "已入队，正在载入原会话以启动已有队列…" = "Message en file. Chargement de la conversation d’origine pour démarrer sa file existante…";
 
 "已入队（%@），无法载入原会话。请在 Codex 打开该会话，不要重复发送。" = "Message en file (%@), mais la conversation d’origine n’a pas pu être chargée. Ouvrez-la dans Codex sans renvoyer le message.";
+
+"多账号" = "Comptes multiples";
+"添加账号" = "Ajouter un compte";
+"账号名称" = "Nom du compte";
+"删除账号" = "Retirer le compte";
+"删除此账号及其本地凭据？" = "Retirer ce compte et ses identifiants locaux ?";
+"重命名" = "Renommer";
+"重新登录" = "Se reconnecter";
+"登录" = "Se connecter";
+"服务商" = "Fournisseur";
+"确认添加" = "Confirmer l’ajout";
+"验证账号" = "Vérifier le compte";
+"刷新额度" = "Actualiser le quota";
+"检查 Mac 同步" = "Vérifier la synchro du Mac";
+"为同一服务添加工作、个人等账号，分别查看额度。关闭后保留已添加的账号并暂停刷新。" = "Suivez séparément vos comptes personnels et professionnels. Désactiver cette option conserve les comptes ajoutés et suspend leur actualisation.";
+"服务账号" = "Compte de service";
+"请选择服务账号" = "Choisissez un compte";
+"账号配置根目录" = "Dossier du profil";
+"Account ID（可选）" = "Identifiant du compte (facultatif)";
+"同步套餐账号到 iCloud" = "Synchroniser les comptes d’abonnement avec iCloud";
+"使用一台 Mac 发布套餐额度。同一 Apple ID 的 iPhone 开启多账号后可查看。" = "Utilisez un seul Mac pour publier les quotas et activez les comptes multiples sur un iPhone avec le même identifiant Apple.";
+"验证失败，请检查账号凭据或稍后重试。" = "Impossible de vérifier le compte. Vérifiez les identifiants ou réessayez plus tard.";
+"无法保存账号。" = "Impossible d’enregistrer le compte.";
+"无法读取本机账号，请解锁设备后重试。" = "Lecture des comptes impossible. Déverrouillez l’appareil et réessayez.";
+"无法刷新 Mac 账号。" = "Impossible d’actualiser les comptes du Mac.";
+"无法保存账号显示数据。" = "Impossible d’enregistrer les quotas du compte.";
+"多账号 iCloud 同步未完成。" = "La synchronisation des comptes avec iCloud est en attente.";
+"无法连接 iCloud。" = "Connexion à iCloud impossible.";

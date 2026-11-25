@@ -13,6 +13,12 @@ public struct ZedUsageAdapter: Sendable {
         public let userID: String
         public let accessToken: String
         public let serverURL: URL
+
+        public init(userID: String, accessToken: String, serverURL: URL) {
+            self.userID = userID
+            self.accessToken = accessToken
+            self.serverURL = serverURL
+        }
     }
 
     public init() {}
