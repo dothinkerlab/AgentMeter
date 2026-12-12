@@ -12,8 +12,17 @@ struct MacAntigravityQuota: Equatable, Sendable {
     struct Bucket: Identifiable, Equatable, Sendable {
         let id: String
         let name: String
+        let window: String?
         let remainingFraction: Double
         let resetsAt: Date?
+
+        init(id: String, name: String, window: String? = nil, remainingFraction: Double, resetsAt: Date?) {
+            self.id = id
+            self.name = name
+            self.window = window
+            self.remainingFraction = remainingFraction
+            self.resetsAt = resetsAt
+        }
     }
 
     static let source = "antigravity_cli_usage"
@@ -52,7 +61,9 @@ struct MacAntigravityQuota: Equatable, Sendable {
                       let fraction = value.remainingFraction, fraction.isFinite, (0...1).contains(fraction),
                       seen.insert(id).inserted else { return nil }
                 let reset = value.resetTime.flatMap { iso.date(from: $0) ?? fractional.date(from: $0) }
-                return Bucket(id: id, name: value.name.flatMap { $0.isEmpty ? nil : $0 } ?? id,
+                let window = value.window.flatMap { $0.isEmpty ? nil : $0 }
+                let name = value.name.flatMap { $0.isEmpty ? nil : $0 } ?? window ?? id
+                return Bucket(id: id, name: name, window: window,
                               remainingFraction: fraction, resetsAt: reset)
             }
             return buckets.isEmpty ? nil : Group(name: group.name, buckets: buckets)
@@ -88,11 +99,12 @@ struct MacAntigravityQuota: Equatable, Sendable {
         struct WireBucket: Decodable {
             let id: String?
             let name: String?
+            let window: String?
             let remainingFraction: Double?
             let resetTime: String?
 
             enum CodingKeys: String, CodingKey {
-                case id, name
+                case id, name, window
                 case remainingFraction = "remaining_fraction"
                 case resetTime = "reset_time"
             }
@@ -101,6 +113,7 @@ struct MacAntigravityQuota: Equatable, Sendable {
                 let values = try? decoder.container(keyedBy: CodingKeys.self)
                 id = try? values?.decode(String.self, forKey: .id)
                 name = try? values?.decode(String.self, forKey: .name)
+                window = try? values?.decode(String.self, forKey: .window)
                 remainingFraction = try? values?.decode(Double.self, forKey: .remainingFraction)
                 resetTime = try? values?.decode(String.self, forKey: .resetTime)
             }

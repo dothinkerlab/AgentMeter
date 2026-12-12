@@ -30,7 +30,7 @@ public enum QuotaWindowLabel {
             return bucket.label
         }
         if let bucket = window.antigravityBucket {
-            return AntigravityBucketDisplay.displayLabel(for: bucket.label)
+            return AntigravityBucketDisplay.displayLabel(for: bucket.label, id: bucket.id)
         }
         return string(for: window.kind, style: style)
     }

@@ -157,18 +157,34 @@ private struct ServiceAccountEditor: View {
 struct ServiceAccountRows: View {
     @ObservedObject private var accounts = ServiceAccounts.shared
     var body: some View {
-        ForEach(accounts.displays) { row in
-            VStack(alignment: .leading, spacing: 6) {
-                ServiceAccountFacts(account: row)
-                Button {
-                    Task {
-                        await accounts.refresh(row.id)
+        if !accounts.displays.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(accounts.displays) { row in
+                    Divider().overlay(Color.menuSeparator)
+                    HStack(alignment: .top, spacing: 8) {
+                        ServiceAccountFacts(account: row)
+                        if accounts.busy.contains(row.id) {
+                            ProgressView()
+                                .controlSize(.small)
+                                .padding(.top, 2)
+                        } else {
+                            Button {
+                                Task {
+                                    await accounts.refresh(row.id)
+                                }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(Color.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(L10n.string("刷新额度"))
+                            .accessibilityLabel(L10n.string("刷新额度"))
+                        }
                     }
-                } label: {
-                    Label("刷新额度", systemImage: "arrow.clockwise")
-                }.buttonStyle(.borderless).disabled(accounts.busy.contains(row.id))
-                if accounts.busy.contains(row.id) { ProgressView().controlSize(.small) }
-            }.padding(8)
+                    .padding(.init(top: 10, leading: 16, bottom: 12, trailing: 16))
+                }
+            }
         }
     }
 }

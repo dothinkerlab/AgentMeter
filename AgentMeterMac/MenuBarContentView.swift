@@ -948,7 +948,7 @@ private struct MacResetCreditsSummary: View {
     }
 }
 
-private struct WindowLineAppearance {
+struct WindowLineAppearance {
     let remaining: Double
     let brand: Brand
 
@@ -1116,7 +1116,7 @@ private struct LoadingView: View {
 
 // MARK: - 品牌图标 / 色板
 
-private struct BrandMark: View {
+struct BrandMark: View {
     let tool: ToolKind
     let brand: Brand
 
@@ -1245,7 +1245,7 @@ func brand(for tool: ToolKind) -> Brand {
     }
 }
 
-private extension Color {
+extension Color {
     static let menuBrandCodex = Color("BrandCodex")
     static let menuBrandClaude = Color("BrandClaude")
     static let menuBrandCursor = Color("BrandCursor")

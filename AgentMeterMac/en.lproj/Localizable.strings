@@ -634,3 +634,4 @@
 "Gemini 请求过于频繁，请稍后重试。" = "Gemini requests are rate limited. Try again later.";
 "Gemini 服务暂时不可用，请稍后重试。" = "Gemini is temporarily unavailable. Try again later.";
 "Gemini 额度刷新失败，请稍后重试。" = "Gemini quota refresh failed. Try again later.";
+"已重置" = "Reset";

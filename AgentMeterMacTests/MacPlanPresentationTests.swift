@@ -106,6 +106,51 @@ final class MacPlanPresentationTests: XCTestCase {
         try await render(webRow, size: NSSize(width: 320, height: 180), name: "agentmeter-gemini-web-quota-card")
     }
 
+    func testAntigravityMenuBarRowAndMultiAccountRender() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let quota = MacAntigravityQuota(
+            groups: [
+                .init(
+                    name: "Gemini Models",
+                    buckets: [
+                        .init(id: "gemini-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.8792, resetsAt: now.addingTimeInterval(4 * 86_400 + 2 * 3_600)),
+                        .init(id: "gemini-5h", name: "5-hour", window: nil, remainingFraction: 0.0, resetsAt: now.addingTimeInterval(4 * 3_600 + 12 * 60)),
+                    ]
+                ),
+                .init(
+                    name: "Claude and GPT models",
+                    buckets: [
+                        .init(id: "3p-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.7084, resetsAt: now.addingTimeInterval(5 * 86_400 + 6 * 3_600)),
+                        .init(id: "3p-5h", name: "Five Hour Limit Remaining", window: nil, remainingFraction: 0.96, resetsAt: now.addingTimeInterval(3 * 3_600 + 45 * 60)),
+                    ]
+                ),
+            ],
+            updatedAt: now.addingTimeInterval(-60)
+        )
+
+        let freshRow = MacAntigravityQuotaRow(
+            quota: quota,
+            failure: nil,
+            checking: false,
+            ageText: "1 分钟前",
+            now: now
+        )
+        try await render(freshRow, size: NSSize(width: 320, height: 210), name: "agentmeter-antigravity-fresh")
+
+        let staleRow = MacAntigravityQuotaRow(
+            quota: quota,
+            failure: .timedOut,
+            checking: false,
+            ageText: "1 分钟前",
+            now: now
+        )
+        try await render(staleRow, size: NSSize(width: 320, height: 270), name: "agentmeter-antigravity-stale")
+
+        var account = ServiceAccountDisplay(name: "Work", provider: "antigravity", device: .mac)
+        account.apply(quota.snapshot)
+        try await render(ServiceAccountFacts(account: account, now: now), size: NSSize(width: 320, height: 210), name: "agentmeter-antigravity-account")
+    }
+
     func testGeminiChromeCookieScopesExpiryAndPaths() {
         let now = Date()
         func cookie(

@@ -9,9 +9,51 @@ final class MacAntigravityQuotaTests: XCTestCase {
         XCTAssertEqual(snapshot.groups.map(\.name), ["Gemini Models", "Claude and GPT models"])
         XCTAssertEqual(snapshot.groups.flatMap(\.buckets).map(\.id), ["gemini-weekly", "gemini-five-hour", "3p-weekly"])
         XCTAssertEqual(snapshot.groups.flatMap(\.buckets).map(\.remainingFraction), [0.8792, 0, 0.7084])
+        XCTAssertEqual(snapshot.groups[0].buckets[0].window, "weekly")
+        XCTAssertNil(snapshot.groups[0].buckets[1].window)
         XCTAssertNotNil(snapshot.groups[0].buckets[0].resetsAt)
         XCTAssertNil(snapshot.groups[0].buckets[1].resetsAt)
         XCTAssertNotNil(snapshot.groups[1].buckets[0].resetsAt)
+    }
+
+    func testDecodesWindowFieldFallsBackWhenNameMissingAndOrdersFiveHoursFirst() throws {
+        let payload = Data("""
+        {
+            "status": "SUCCESS", "num_turns": 0,
+            "command": {"name": "usage", "data": {"groups": [
+                {"name": "Gemini Models", "buckets": [
+                    {"id": "gemini-rolling", "name": "Rolling", "window": "weekly", "remaining_fraction": 0.85, "reset_time": "2026-09-26T22:16:37Z"},
+                    {"id": "custom-extra", "name": "Monthly", "remaining_fraction": 0.90},
+                    {"id": "gemini-bucket-a", "window": "5-hour", "remaining_fraction": 0.40}
+                ]},
+                {"name": "Claude and GPT models", "buckets": [
+                    {"id": "3p-w", "name": "Rolling", "window": "7d", "remaining_fraction": 0.70},
+                    {"id": "3p-5h", "name": "Session", "remaining_fraction": 0.50}
+                ]}
+            ]}}
+        }
+        """.utf8)
+
+        let quota = try MacAntigravityQuota.parse(payload, now: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(quota.groups[0].buckets.map(\.id), ["gemini-rolling", "custom-extra", "gemini-bucket-a"])
+        XCTAssertEqual(quota.groups[0].buckets[2].name, "5-hour")
+        XCTAssertEqual(quota.groups[0].buckets[2].window, "5-hour")
+
+        // Raw CloudKit snapshot order remains unmodified for backward compatibility.
+        XCTAssertEqual(
+            quota.snapshot.windows.compactMap { $0.antigravityBucket?.id },
+            ["gemini-rolling", "custom-extra", "gemini-bucket-a", "3p-w", "3p-5h"]
+        )
+
+        // UI ordering puts 5H before Weekly and others (stable), falling back to window and id.
+        XCTAssertEqual(
+            MacAntigravityQuotaRow.orderedBuckets(quota.groups[0].buckets).map(\.id),
+            ["gemini-bucket-a", "gemini-rolling", "custom-extra"]
+        )
+        XCTAssertEqual(
+            MacAntigravityQuotaRow.orderedBuckets(quota.groups[1].buckets).map(\.id),
+            ["3p-5h", "3p-w"]
+        )
     }
 
     func testCloudMappingUsesTheSameQuotaFactsAsTheMacReport() throws {

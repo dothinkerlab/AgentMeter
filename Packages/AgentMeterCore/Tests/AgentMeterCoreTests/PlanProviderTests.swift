@@ -118,6 +118,59 @@ struct PlanProviderTests {
         #expect(QuotaWindowLabel.string(for: ordered[1], style: .short) == "Weekly")
     }
 
+    @Test func antigravityTokenBoundaryFallbackAndGroupFormatting() {
+        for raw in ["five_hour", "gemini-5h", "Quota (5h)", "5hr", "5小时", "5 小时", "五小时"] {
+            #expect(AntigravityBucketDisplay.isFiveHour(raw))
+            #expect(AntigravityBucketDisplay.displayLabel(for: raw) == "5H")
+        }
+        for raw in ["50 credits", "5-day", "15h", "Monthly", "Weekly"] {
+            #expect(!AntigravityBucketDisplay.isFiveHour(raw))
+        }
+        for raw in ["7d", "7-day", "1w", "Weekly", "每周"] {
+            #expect(AntigravityBucketDisplay.isWeekly(raw))
+            #expect(AntigravityBucketDisplay.displayLabel(for: raw) == "Weekly")
+        }
+        for raw in ["5h", "17d", "Monthly", "5-hour"] {
+            #expect(!AntigravityBucketDisplay.isWeekly(raw))
+        }
+
+        #expect(AntigravityBucketDisplay.bucketRank(label: "Session", id: "gemini-5h") == 0)
+        #expect(AntigravityBucketDisplay.bucketRank(label: "Rolling", id: "bucket-a", window: "7d") == 1)
+        #expect(AntigravityBucketDisplay.displayLabel(for: "Session", id: "gemini-5h") == "5H")
+        #expect(AntigravityBucketDisplay.displayLabel(for: "Rolling", id: "bucket-a", window: "weekly") == "Weekly")
+        #expect(AntigravityBucketDisplay.denseBucketSuffix(for: "Session", id: "gemini-5h") == "5H")
+        #expect(AntigravityBucketDisplay.denseBucketSuffix(for: "Rolling", id: "bucket-a", window: "weekly") == "W")
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let opaqueOrdered = AntigravityBucketDisplay.ordered([
+            QuotaWindow(
+                usedPercent: 10,
+                resetsAt: now.addingTimeInterval(7200),
+                kind: .antigravityBucket,
+                antigravityBucket: .init(id: "gemini-7d", group: "Gemini Models", label: "Rolling")
+            ),
+            QuotaWindow(
+                usedPercent: 25,
+                resetsAt: now.addingTimeInterval(3600),
+                kind: .antigravityBucket,
+                antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "Session")
+            ),
+        ])
+        #expect(opaqueOrdered.map { $0.antigravityBucket?.id } == ["gemini-5h", "gemini-7d"])
+        #expect(QuotaWindowLabel.string(for: opaqueOrdered[0], style: .full) == "5H")
+
+        #expect(AntigravityBucketDisplay.shortGroupName(for: "Gemini Models") == "Gemini")
+        #expect(AntigravityBucketDisplay.shortGroupName(for: "Claude and GPT models") == "Claude/GPT")
+        #expect(AntigravityBucketDisplay.shortGroupName(for: "Claude & GPT Models") == "Claude/GPT")
+        #expect(AntigravityBucketDisplay.shortGroupName(for: "Models") == "Models")
+        #expect(AntigravityBucketDisplay.shortGroupName(for: "Image Generation") == "Image Generation")
+        #expect(AntigravityBucketDisplay.shortGroupName(for: "  ") == "")
+
+        #expect(AntigravityBucketDisplay.compactResetText(for: now.addingTimeInterval(4 * 3600 + 12 * 60), now: now) == "4h12m")
+        #expect(AntigravityBucketDisplay.compactResetText(for: now.addingTimeInterval(-5), now: now) == L10n.string("已重置"))
+        #expect(AntigravityBucketDisplay.compactResetText(for: nil, now: now) == "—")
+    }
+
     @Test func serviceAccountCloudValidatesSelfHealsAndSkipsUnknownNonBillingProviders() throws {
         let cloud = ServiceAccountCloud()
         let recordID = CKRecord.ID(recordName: "named-quotas-mac")

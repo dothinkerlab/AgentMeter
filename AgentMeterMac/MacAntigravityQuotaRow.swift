@@ -29,91 +29,208 @@ struct MacAntigravityQuotaRow: View {
     let failure: MacAntigravityFailure?
     let checking: Bool
     let ageText: String?
+    var now: Date? = nil
 
-    private var isStale: Bool {
-        guard let quota else { return false }
-        return failure != nil || Date().timeIntervalSince(quota.updatedAt) > AppModel.staleThreshold
-    }
+    private var rowBrand: Brand { brand(for: .antigravity) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("G")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.blue)
-                    .frame(width: 23, height: 23)
-                    .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityHidden(true)
-                Text(MacDisplayItemID.antigravity.healthDisplayName).font(.system(size: 14, weight: .bold))
-                Spacer(minLength: 4)
-                if isStale {
-                    Text(L10n.string("数据陈旧"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.orange)
-                }
-                if let ageText {
-                    Text(ageText).font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-            }
-
-            if let failure {
-                Text(failure.message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.orange)
-            } else if quota == nil {
-                Text(checking ? L10n.string("检测中") : L10n.string("等待首次额度刷新"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-
-            if let quota {
-                ForEach(Array(quota.groups.enumerated()), id: \.offset) { _, group in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(group.name).font(.system(size: 11, weight: .semibold))
-                        ForEach(orderedBuckets(group.buckets)) { bucket in
-                            bucketRow(bucket)
-                        }
-                    }
-                }
+        if let now {
+            rowContent(at: now)
+        } else {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                rowContent(at: context.date)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.init(top: 11, leading: 16, bottom: 13, trailing: 16))
     }
 
-    private func orderedBuckets(_ buckets: [MacAntigravityQuota.Bucket]) -> [MacAntigravityQuota.Bucket] {
-        func rank(_ label: String) -> Int {
-            if AntigravityBucketDisplay.isFiveHour(label) { return 0 }
-            if AntigravityBucketDisplay.isWeekly(label) { return 1 }
-            return 2
+    private func rowContent(at referenceDate: Date) -> some View {
+        let stale = isStale(at: referenceDate)
+        return HStack(spacing: 0) {
+            Rectangle()
+                .fill(railColor(stale: stale))
+                .frame(width: 3)
+
+            VStack(alignment: .leading, spacing: 0) {
+                headerLine(stale: stale)
+
+                if let failure {
+                    warningBox(
+                        failure.message,
+                        icon: failure == .signInRequired ? "lock" : "exclamationmark.triangle"
+                    )
+                    .padding(.top, 9)
+                } else if quota == nil {
+                    Text(checking ? L10n.string("检测中") : L10n.string("等待首次额度刷新"))
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Color.secondary)
+                        .padding(.top, 9)
+                }
+
+                if let quota {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(quota.groups.enumerated()), id: \.offset) { _, group in
+                            let groupTitle = AntigravityBucketDisplay.shortGroupName(for: group.name)
+                            VStack(alignment: .leading, spacing: 4) {
+                                if !groupTitle.isEmpty {
+                                    Text(groupTitle)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(Color.secondary)
+                                        .lineLimit(1)
+                                }
+                                VStack(spacing: 5) {
+                                    ForEach(Self.orderedBuckets(group.buckets)) { bucket in
+                                        bucketRow(bucket, groupTitle: groupTitle, now: referenceDate)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 10)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.init(top: 11, leading: 16, bottom: 13, trailing: 16))
         }
-        return buckets.enumerated().sorted { lhs, rhs in
-            let lRank = rank(lhs.element.name)
-            let rRank = rank(rhs.element.name)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func isStale(at referenceDate: Date) -> Bool {
+        guard let quota else { return false }
+        return failure != nil || referenceDate.timeIntervalSince(quota.updatedAt) > AppModel.staleThreshold
+    }
+
+    private func railColor(stale: Bool) -> Color {
+        if stale || failure != nil { return Color.menuStatusWarning }
+        if let quota {
+            let buckets = quota.groups.flatMap(\.buckets)
+            if buckets.contains(where: { $0.remainingFraction <= 0 }) { return Color.menuStatusDanger }
+            if buckets.contains(where: { $0.remainingFraction <= 0.10 }) { return Color.menuStatusWarning }
+        }
+        return rowBrand.accent
+    }
+
+    private var staleBadgeText: String {
+        switch failure {
+        case .signInRequired:
+            return L10n.string("需重新登录")
+        case .timedOut:
+            return L10n.string("刷新失败")
+        case .commandFailed:
+            return L10n.string("服务暂不可用")
+        case .invalidReport:
+            return L10n.string("接口变化")
+        case .missingCLI, .unsupportedCLI, .slashCommandsDisabled, .unverifiedSettings, nil:
+            return L10n.string("数据陈旧")
+        }
+    }
+
+    private func headerLine(stale: Bool) -> some View {
+        HStack(spacing: 9) {
+            BrandMark(tool: .antigravity, brand: rowBrand)
+            Text("Antigravity")
+                .font(.system(size: 14, weight: .bold))
+                .tracking(-0.3)
+                .foregroundColor(Color.primary)
+
+            Spacer(minLength: 6)
+
+            if stale || failure != nil {
+                Text(staleBadgeText)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(Color.menuStatusWarning)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.menuStatusWarning.opacity(0.12)))
+            } else if quota != nil {
+                Circle().fill(Color.menuStatusSuccess).frame(width: 7, height: 7)
+                if let ageText {
+                    Text(ageText)
+                        .font(.system(size: 11))
+                        .foregroundColor(Color.menuTertiaryText)
+                }
+            }
+        }
+    }
+
+    private func warningBox(_ text: String, icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Color.menuStatusWarning)
+            Text(text)
+                .font(.system(size: 11.5))
+                .foregroundColor(Color.menuStatusWarning)
+                .lineSpacing(1.5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.menuStatusWarning.opacity(0.12)))
+    }
+
+    static func orderedBuckets(_ buckets: [MacAntigravityQuota.Bucket]) -> [MacAntigravityQuota.Bucket] {
+        buckets.enumerated().sorted { lhs, rhs in
+            let lRank = AntigravityBucketDisplay.bucketRank(
+                label: lhs.element.name,
+                id: lhs.element.id,
+                window: lhs.element.window
+            )
+            let rRank = AntigravityBucketDisplay.bucketRank(
+                label: rhs.element.name,
+                id: rhs.element.id,
+                window: rhs.element.window
+            )
             return lRank != rRank ? lRank < rRank : lhs.offset < rhs.offset
         }.map(\.element)
     }
 
-    private func bucketRow(_ bucket: MacAntigravityQuota.Bucket) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(AntigravityBucketDisplay.displayLabel(for: bucket.name))
-                Spacer(minLength: 0)
-                Text(bucket.remainingFraction, format: .percent.precision(.fractionLength(0...1)))
-                    .monospacedDigit()
+    private func bucketRow(_ bucket: MacAntigravityQuota.Bucket, groupTitle: String, now: Date) -> some View {
+        let remainingPercent = max(0, min(100, bucket.remainingFraction * 100))
+        let appearance = WindowLineAppearance(remaining: remainingPercent, brand: rowBrand)
+        let label = AntigravityBucketDisplay.displayLabel(for: bucket.name, id: bucket.id, window: bucket.window)
+        let resetText = AntigravityBucketDisplay.compactResetText(for: bucket.resetsAt, now: now)
+        let fullReset = fullResetText(bucket.resetsAt)
+        let accessibilityTitle = [groupTitle, label].filter { !$0.isEmpty }.joined(separator: " ")
+
+        return HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundColor(Color.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 44, alignment: .leading)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(appearance.track)
+                    Capsule().fill(appearance.fill)
+                        .frame(width: geo.size.width * max(0, min(1, remainingPercent / 100)))
+                }
             }
-            .font(.system(size: 11))
+            .frame(height: 6)
 
-            ProgressView(value: bucket.remainingFraction)
-                .progressViewStyle(.linear)
-                .tint(bucket.remainingFraction == 0 ? .red : .blue)
-                .accessibilityHidden(true)
+            Text("\(Int(remainingPercent.rounded()))%")
+                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                .foregroundColor(appearance.pctColor)
+                .lineLimit(1)
+                .frame(width: 34, alignment: .trailing)
 
-            Text(bucket.resetsAt.map { L10n.format("重置时间：%@", $0.formatted(date: .abbreviated, time: .shortened)) }
-                 ?? L10n.string("重置时间未知"))
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+            Text(resetText)
+                .font(.system(size: 10.5).monospacedDigit())
+                .foregroundColor(Color.menuTertiaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 46, alignment: .trailing)
         }
+        .help(fullReset)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(accessibilityTitle))
+        .accessibilityValue(Text("\(Int(remainingPercent.rounded()))% " + L10n.string("剩余") + ", " + fullReset))
+    }
+
+    private func fullResetText(_ resetsAt: Date?) -> String {
+        resetsAt.map { L10n.format("重置时间：%@", $0.formatted(date: .abbreviated, time: .shortened)) }
+            ?? L10n.string("重置时间未知")
     }
 }
