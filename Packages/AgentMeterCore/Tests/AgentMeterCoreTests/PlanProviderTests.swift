@@ -1,3 +1,4 @@
+import CloudKit
 import Foundation
 import Testing
 @testable import AgentMeterCore
@@ -6,7 +7,7 @@ struct PlanProviderTests {
     @Test func catalogOrderAndMappingsAreStable() {
         #expect(PlanProviderKind.allCases == [
             .chatGPT, .claude, .cursor, .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent,
-            .copilot, .windsurf, .jetBrainsAI, .zed, .gemini,
+            .copilot, .windsurf, .jetBrainsAI, .zed, .antigravity, .gemini,
         ])
         #expect(PlanProviderKind.chatGPT.toolKind == .codex)
         #expect(PlanProviderKind.claude.toolKind == .claudeCode)
@@ -18,6 +19,9 @@ struct PlanProviderTests {
         #expect(PlanProviderKind.glmCoding.collectionMode == .deviceConfigured)
         #expect(PlanProviderKind.copilot.manualProvider == .copilot)
         #expect(PlanProviderKind.windsurf.collectionMode == .macAutomatic)
+        #expect(PlanProviderKind.antigravity.toolKind == .antigravity)
+        #expect(PlanProviderKind.antigravity.collectionMode == .macAutomatic)
+        #expect(PlanProviderKind.antigravity.manualProvider == nil)
         #expect(PlanProviderKind.gemini.toolKind == .gemini)
         #expect(PlanProviderKind.gemini.collectionMode == .macAutomatic)
         #expect(PlanProviderKind.gemini.manualProvider == nil)
@@ -46,4 +50,122 @@ struct PlanProviderTests {
         #expect(MainToolVisibilityPreferences.isVisible(.kimiCode, defaults: defaults))
     }
 
+    @Test func serviceAccountCatalogAcceptsMacAntigravityBuckets() throws {
+        var display = ServiceAccountDisplay(name: "Work", provider: "antigravity", device: .mac)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        display.apply(QuotaSnapshot(
+            tool: .antigravity,
+            plan: nil,
+            windows: [
+                .init(
+                    usedPercent: 12,
+                    resetsAt: now.addingTimeInterval(3600),
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(
+                        id: "gemini-5h",
+                        group: "Gemini Models",
+                        label: "Five Hour Limit Remaining"
+                    )
+                )
+            ],
+            confidence: .fresh,
+            collectedBy: .mac,
+            source: "antigravity_cli_usage",
+            updatedAt: now
+        ))
+        let catalog = try ServiceAccountCloud.Catalog(revision: now, accounts: [display])
+        let data = try JSONEncoder().encode(catalog)
+        let decoded = try JSONDecoder().decode(ServiceAccountCloud.Catalog.self, from: data)
+        try decoded.validate()
+        #expect(decoded == catalog)
+        #expect(decoded.accounts.first?.providerName == "Google Antigravity")
+    }
+
+    @Test func antigravityBucketDisplayNormalizesOrderingAndLabels() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let windows = [
+            QuotaWindow(
+                usedPercent: 15,
+                resetsAt: now.addingTimeInterval(7200),
+                kind: .antigravityBucket,
+                antigravityBucket: .init(id: "gemini-week", group: "Gemini Models", label: "Weekly Limit Remaining")
+            ),
+            QuotaWindow(
+                usedPercent: 30,
+                resetsAt: now.addingTimeInterval(3600),
+                kind: .antigravityBucket,
+                antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "Five Hour Limit Remaining")
+            ),
+            QuotaWindow(
+                usedPercent: 75,
+                resetsAt: nil,
+                kind: .antigravityBucket,
+                antigravityBucket: .init(id: "3p-week", group: "Claude and GPT models", label: "Weekly")
+            ),
+            QuotaWindow(
+                usedPercent: 10,
+                resetsAt: nil,
+                kind: .antigravityBucket,
+                antigravityBucket: .init(id: "3p-5h", group: "Claude and GPT models", label: "5-hour")
+            ),
+        ]
+
+        let ordered = AntigravityBucketDisplay.ordered(windows)
+        #expect(ordered.map { $0.antigravityBucket?.id } == ["gemini-5h", "gemini-week", "3p-5h", "3p-week"])
+        #expect(AntigravityBucketDisplay.displayLabel(for: "Five Hour Limit Remaining") == "5H")
+        #expect(AntigravityBucketDisplay.displayLabel(for: "Weekly Limit Remaining") == "Weekly")
+        #expect(QuotaWindowLabel.string(for: ordered[0], style: .full) == "5H")
+        #expect(QuotaWindowLabel.string(for: ordered[1], style: .short) == "Weekly")
+    }
+
+    @Test func serviceAccountCloudValidatesSelfHealsAndSkipsUnknownNonBillingProviders() throws {
+        let cloud = ServiceAccountCloud()
+        let recordID = CKRecord.ID(recordName: "named-quotas-mac")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        var antigravity = ServiceAccountDisplay(name: "Work", provider: "antigravity", device: .mac)
+        antigravity.apply(QuotaSnapshot(
+            tool: .antigravity,
+            plan: nil,
+            windows: [
+                .init(
+                    usedPercent: 20,
+                    resetsAt: now.addingTimeInterval(3600),
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "5H")
+                )
+            ],
+            confidence: .fresh,
+            collectedBy: .mac,
+            source: "antigravity_cli_usage",
+            updatedAt: now
+        ))
+
+        let older = try ServiceAccountCloud.Catalog(revision: Date(timeIntervalSince1970: 100), accounts: [antigravity])
+        let newer = try ServiceAccountCloud.Catalog(revision: Date(timeIntervalSince1970: 200), accounts: [antigravity])
+
+        let corrupt = CKRecord(recordType: ServiceAccountCloud.recordType, recordID: recordID)
+        corrupt["payloadJSON"] = "{broken" as CKRecordValue
+        #expect(cloud.shouldOverwrite(existing: corrupt, with: older))
+
+        let newerRecord = CKRecord(recordType: ServiceAccountCloud.recordType, recordID: recordID)
+        newerRecord["payloadJSON"] = String(decoding: try JSONEncoder().encode(newer), as: UTF8.self) as CKRecordValue
+        #expect(!cloud.shouldOverwrite(existing: newerRecord, with: older))
+
+        let revision = now.timeIntervalSinceReferenceDate
+        let antigravityJSON = String(decoding: try JSONEncoder().encode(antigravity), as: UTF8.self)
+        let futureProviderJSON = """
+        {"id":"\(UUID().uuidString)","name":"Next","provider":"futurePlan","device":"mac","updatedAt":\(revision),"confidence":"fresh","windows":[{"usedPercent":50,"kind":"futureBucket"}],"amounts":[]}
+        """
+        let forwardRecord = CKRecord(recordType: ServiceAccountCloud.recordType, recordID: recordID)
+        forwardRecord["payloadJSON"] = #"{"revision":\#(revision),"accounts":[\#(antigravityJSON),\#(futureProviderJSON)]}"# as CKRecordValue
+        let decoded = try cloud.decode(forwardRecord)
+        #expect(decoded.accounts == [antigravity])
+
+        let disallowedRecord = CKRecord(recordType: ServiceAccountCloud.recordType, recordID: recordID)
+        disallowedRecord["payloadJSON"] = """
+        {"revision":\(revision),"accounts":[{"id":"\(UUID().uuidString)","name":"DS","provider":"deepSeek","device":"mac","updatedAt":\(revision),"confidence":"fresh","windows":[],"amounts":[]}]}
+        """ as CKRecordValue
+        #expect(throws: ServiceAccountCloud.Failure.self) { try cloud.decode(disallowedRecord) }
+    }
 }

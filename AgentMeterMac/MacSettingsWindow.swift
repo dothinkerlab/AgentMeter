@@ -38,6 +38,14 @@ struct MacSettingsView: View {
                             ProviderSidebarRow(name: provider.settingsDisplayName, mark: "Ark", tint: .blue,
                                 state: model.arkPlanController.state(provider == .arkCoding ? .coding : .agent))
                                 .tag(MacSettingsRoute.ark(provider == .arkCoding ? .coding : .agent))
+                        } else if provider == .antigravity {
+                            ProviderSidebarRow(
+                                name: provider.settingsDisplayName,
+                                mark: provider.settingsMonogram,
+                                tint: provider.settingsTint,
+                                state: model.antigravityController.state
+                            )
+                            .tag(MacSettingsRoute.antigravity)
                         } else if let manualProvider = provider.manualProvider {
                             ProviderSidebarRow(
                                 name: provider.settingsDisplayName,
@@ -55,13 +63,6 @@ struct MacSettingsView: View {
                             )
                             .tag(MacSettingsRoute.automatic(provider))
                         }
-                    }
-                    if searchText.isEmpty || ["Google Antigravity", "Gemini CLI", "agy"].contains(where: {
-                        $0.localizedCaseInsensitiveContains(searchText)
-                    }) {
-                        ProviderSidebarRow(name: MacDisplayItemID.antigravity.settingsDisplayName, mark: "G", tint: .blue,
-                                           state: model.antigravityController.state)
-                            .tag(MacSettingsRoute.antigravity)
                     }
                 }
 
@@ -120,7 +121,9 @@ struct MacSettingsView: View {
 
     private var filteredPlanProviders: [PlanProviderKind] {
         PlanProviderKind.allCases.filter { provider in
-            provider.settingsDisplayName.localizedCaseInsensitiveContains(searchText) || searchText.isEmpty
+            searchText.isEmpty
+                || provider.settingsDisplayName.localizedCaseInsensitiveContains(searchText)
+                || (provider == .antigravity && "agy".localizedCaseInsensitiveContains(searchText))
         }
     }
 
@@ -525,7 +528,7 @@ private struct MacAutomaticProviderDetail: View {
         case .zed: L10n.string("读取 Zed 本机 Keychain 登录并查询 Zed Cloud 额度。")
         case .gemini: L10n.string("只读读取本机 ~/.gemini/oauth_creds.json，通过 Cloud Code Assist 接口查询各模型组额度。开启后自动同步到同一 Apple ID 的 iPhone 和 Watch，暂停采集会清除云端记录。")
         case .copilot: ""
-        case .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent: ""
+        case .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent, .antigravity: ""
         }
     }
 
@@ -539,7 +542,7 @@ private struct MacAutomaticProviderDetail: View {
         case .zed: L10n.string("在 Zed 中完成登录，并允许 AgentMeter 只读访问对应 Keychain 项目。")
         case .gemini: L10n.string("在终端运行 gemini 并使用 Google 账号完成 OAuth 登录（不支持 API Key 或 Vertex AI 模式），然后回到这里重新检测。")
         case .copilot: ""
-        case .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent: ""
+        case .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent, .antigravity: ""
         }
     }
 }
@@ -1292,6 +1295,7 @@ private extension PlanProviderKind {
         case .windsurf: "Windsurf"
         case .jetBrainsAI: "JetBrains AI"
         case .zed: "Zed"
+        case .antigravity: MacDisplayItemID.antigravity.settingsDisplayName
         case .gemini: "Gemini"
         case .arkCoding: "Ark Coding Plan"
         case .arkAgent: "Ark Agent Plan"
@@ -1307,6 +1311,7 @@ private extension PlanProviderKind {
         case .windsurf: "W"
         case .jetBrainsAI: "JB"
         case .zed: "Z"
+        case .antigravity: "G"
         case .gemini: "✦"
         case .arkCoding, .arkAgent: "Ark"
         default: manualProvider!.settingsMonogram
@@ -1321,6 +1326,7 @@ private extension PlanProviderKind {
         case .windsurf: Color(red: 0.10, green: 0.55, blue: 0.72)
         case .jetBrainsAI: Color(red: 0.64, green: 0.20, blue: 0.78)
         case .zed: Color(red: 0.28, green: 0.46, blue: 0.31)
+        case .antigravity: .blue
         case .gemini: Color(red: 0.31, green: 0.42, blue: 0.95)
         case .arkCoding, .arkAgent: .blue
         default: manualProvider!.settingsTint

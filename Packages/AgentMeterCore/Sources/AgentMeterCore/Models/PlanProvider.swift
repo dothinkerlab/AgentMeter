@@ -15,6 +15,7 @@ public enum PlanProviderKind: String, CaseIterable, Sendable, Hashable {
     case windsurf
     case jetBrainsAI
     case zed
+    case antigravity
     case gemini
 
     public enum CollectionMode: Sendable, Equatable {
@@ -39,13 +40,14 @@ public enum PlanProviderKind: String, CaseIterable, Sendable, Hashable {
         case .windsurf: .windsurf
         case .jetBrainsAI: .jetBrainsAI
         case .zed: .zed
+        case .antigravity: .antigravity
         case .gemini: .gemini
         }
     }
 
     public var manualProvider: ManualProviderKind? {
         switch self {
-        case .chatGPT, .claude, .cursor, .windsurf, .jetBrainsAI, .zed, .gemini, .arkCoding, .arkAgent: nil
+        case .chatGPT, .claude, .cursor, .windsurf, .jetBrainsAI, .zed, .antigravity, .gemini, .arkCoding, .arkAgent: nil
         case .copilot: .copilot
         case .kimiCode: .kimiCode
         case .glmCoding: .glmCoding

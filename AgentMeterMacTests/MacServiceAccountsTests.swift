@@ -71,4 +71,56 @@ final class MacServiceAccountsTests: XCTestCase {
         await running.value
         XCTAssertTrue(accounts.records.isEmpty)
     }
+
+    func testAntigravityMultiAccountIsListedPersistedAndValidatesForCloudSync() async throws {
+        let suite = "AccountTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? ProviderCredentialStore.delete(kind: .serviceAccounts, service: suite)
+        }
+        XCTAssertTrue(ServiceAccounts.providers.contains("antigravity"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let accounts = ServiceAccounts(storage: suite, defaults: defaults, distributes: false) { row, _ in
+            var fact = row.display
+            fact.apply(QuotaSnapshot(
+                tool: .antigravity,
+                plan: nil,
+                windows: [
+                    .init(
+                        usedPercent: 25,
+                        resetsAt: now.addingTimeInterval(3600),
+                        kind: .antigravityBucket,
+                        antigravityBucket: .init(
+                            id: "gemini-5h",
+                            group: "Gemini Models",
+                            label: "Five Hour Limit Remaining"
+                        )
+                    )
+                ],
+                confidence: .fresh,
+                collectedBy: .mac,
+                source: "antigravity_cli_usage",
+                updatedAt: now
+            ))
+            return fact
+        }
+        accounts.setEnabled(true, hasPro: false)
+        let work = ServiceAccountRecord(
+            display: .init(name: "Work", provider: "antigravity", device: .mac),
+            secondary: "/tmp/antigravity-work"
+        )
+        XCTAssertEqual(work.display.providerName, "Google Antigravity")
+        try accounts.append(work)
+        await accounts.refresh(work.id)
+        XCTAssertEqual(accounts.displays.first?.confidence, .fresh)
+        XCTAssertEqual(accounts.displays.first?.windows.first?.antigravityBucket?.id, "gemini-5h")
+
+        let restored = ServiceAccounts(storage: suite, defaults: defaults, distributes: false)
+        XCTAssertEqual(restored.displays.map(\.id), [work.id])
+        XCTAssertEqual(restored.records.first?.secondary, "/tmp/antigravity-work")
+
+        let catalog = try ServiceAccountCloud.Catalog(revision: now, accounts: restored.displays)
+        try catalog.validate()
+    }
 }

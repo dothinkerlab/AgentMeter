@@ -9,7 +9,16 @@ public struct ServiceAccountFacts: View {
             Text(account.providerName + " · " + (account.device == .mac ? "Mac" : "iPhone"))
                 .font(.caption).foregroundStyle(.secondary)
             if let timestamp = account.updatedAt, account.confidence != .unknown {
-                ForEach(Array(account.windows.enumerated()), id: \.offset) { _, window in
+                let windows = account.provider == ToolKind.antigravity.rawValue
+                    ? AntigravityBucketDisplay.ordered(account.windows)
+                    : account.windows
+                ForEach(Array(windows.enumerated()), id: \.offset) { index, window in
+                    if let group = window.antigravityBucket?.group, !group.isEmpty,
+                       index == 0 || windows[index - 1].antigravityBucket?.group != group {
+                        Text(group)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                     Text(QuotaWindowLabel.string(for: window, style: .full) + " · " + L10n.string("剩余") + " " + window.remainingPercent.formatted(.number.precision(.fractionLength(0...1))) + "%")
                     if let reset = window.resetsAt { Text(reset, style: .relative).font(.caption) }
                 }

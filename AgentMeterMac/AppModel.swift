@@ -592,6 +592,10 @@ final class AppModel: ObservableObject {
     }
 
     func refreshAutomaticProvider(_ provider: PlanProviderKind) async {
+        if provider == .antigravity {
+            await antigravityController.collect(force: true)
+            return
+        }
         guard MacExtendedProviderPreferences.tools.contains(provider.toolKind) else {
             await collectNow()
             return
@@ -1144,6 +1148,7 @@ final class AppModel: ObservableObject {
     }
 
     func automaticPlanProviderState(_ provider: PlanProviderKind) -> ProviderConnectionState {
+        if provider == .antigravity { return antigravityController.state }
         guard provider.collectionMode == .macAutomatic else { return .unconfigured }
         if MacExtendedProviderPreferences.tools.contains(provider.toolKind) {
             guard MacExtendedProviderPreferences.isEnabled(provider.toolKind, defaults: defaults) else { return .disabled }

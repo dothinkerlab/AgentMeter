@@ -70,7 +70,7 @@ struct MacAntigravityQuotaRow: View {
                 ForEach(Array(quota.groups.enumerated()), id: \.offset) { _, group in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(group.name).font(.system(size: 11, weight: .semibold))
-                        ForEach(group.buckets) { bucket in
+                        ForEach(orderedBuckets(group.buckets)) { bucket in
                             bucketRow(bucket)
                         }
                     }
@@ -81,10 +81,23 @@ struct MacAntigravityQuotaRow: View {
         .padding(.init(top: 11, leading: 16, bottom: 13, trailing: 16))
     }
 
+    private func orderedBuckets(_ buckets: [MacAntigravityQuota.Bucket]) -> [MacAntigravityQuota.Bucket] {
+        func rank(_ label: String) -> Int {
+            if AntigravityBucketDisplay.isFiveHour(label) { return 0 }
+            if AntigravityBucketDisplay.isWeekly(label) { return 1 }
+            return 2
+        }
+        return buckets.enumerated().sorted { lhs, rhs in
+            let lRank = rank(lhs.element.name)
+            let rRank = rank(rhs.element.name)
+            return lRank != rRank ? lRank < rRank : lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
     private func bucketRow(_ bucket: MacAntigravityQuota.Bucket) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(bucket.name)
+                Text(AntigravityBucketDisplay.displayLabel(for: bucket.name))
                 Spacer(minLength: 0)
                 Text(bucket.remainingFraction, format: .percent.precision(.fractionLength(0...1)))
                     .monospacedDigit()

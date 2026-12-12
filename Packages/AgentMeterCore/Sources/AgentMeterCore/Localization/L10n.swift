@@ -29,7 +29,10 @@ public enum QuotaWindowLabel {
         if let bucket = window.modelBucket {
             return bucket.label
         }
-        return window.antigravityBucket?.label ?? string(for: window.kind, style: style)
+        if let bucket = window.antigravityBucket {
+            return AntigravityBucketDisplay.displayLabel(for: bucket.label)
+        }
+        return string(for: window.kind, style: style)
     }
 
     public static func string(for kind: WindowKind, style: QuotaWindowLabelStyle) -> String {
