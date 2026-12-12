@@ -19,15 +19,19 @@ final class MacAntigravityController: ObservableObject {
     private let defaults: UserDefaults
     private let fetch: @Sendable () async throws -> MacAntigravityQuota
     private let uptime: () -> TimeInterval
+    private let now: () -> Date
     private var lastAttempt: TimeInterval?
+    private var failedAt: Date?
     private var inFlight: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         now: @escaping () -> Date = Date.init,
          cloudSync: MacAntigravityCloudSync? = nil,
          fetch: @escaping @Sendable () async throws -> MacAntigravityQuota = { try await MacAntigravityCLI().fetch() }) {
         self.defaults = defaults
         self.uptime = uptime
+        self.now = now
         self.fetch = fetch
         self.enabled = defaults.bool(forKey: Self.enabledKey)
         self.cloudSync = cloudSync
@@ -47,8 +51,26 @@ final class MacAntigravityController: ObservableObject {
         inFlight?.cancel()
         quota = nil
         failure = nil
+        failedAt = nil
         lastAttempt = nil
         Task { await collect(force: true) }
+    }
+
+    var currentSnapshot: QuotaSnapshot? {
+        guard enabled else { return nil }
+        if let quota {
+            return failure.map { quota.snapshot.markedStale(reason: $0.staleReason) } ?? quota.snapshot
+        }
+        if let failure {
+            return .unknown(
+                tool: .antigravity,
+                source: MacAntigravityQuota.source,
+                now: failedAt ?? now(),
+                reason: failure.staleReason,
+                collectedBy: .mac
+            )
+        }
+        return nil
     }
 
     var state: ProviderConnectionState {
@@ -73,6 +95,7 @@ final class MacAntigravityController: ObservableObject {
             inFlight?.cancel()
             quota = nil
             failure = nil
+            failedAt = nil
             checking = false
             lastAttempt = nil
         }
@@ -102,15 +125,18 @@ final class MacAntigravityController: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self?.quota = quota
                 self?.failure = nil
+                self?.failedAt = nil
                 self?.cloudSync?.publish(quota.snapshot)
             } catch {
                 guard !Task.isCancelled else { return }
                 let failure = error as? MacAntigravityFailure ?? .commandFailed
+                let failedNow = self?.now() ?? Date()
                 self?.failure = failure
+                self?.failedAt = failedNow
                 let reason = failure.staleReason
                 let degraded = self?.quota?.snapshot.markedStale(reason: reason)
                     ?? .unknown(tool: .antigravity, source: MacAntigravityQuota.source,
-                                reason: reason, collectedBy: .mac)
+                                now: failedNow, reason: reason, collectedBy: .mac)
                 self?.cloudSync?.publish(degraded)
             }
         }

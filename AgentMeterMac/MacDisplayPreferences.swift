@@ -47,8 +47,9 @@ enum MacDisplayItemID: String, CaseIterable, Codable, Hashable, Identifiable {
         case .windsurf: .windsurf
         case .jetBrainsAI: .jetBrainsAI
         case .zed: .zed
+        case .antigravity: .antigravity
         case .gemini: .gemini
-        case .openAIAPI, .anthropicAPI, .kimiAPI, .cursorTeam, .typesafe, .perplexity, .antigravity: nil
+        case .openAIAPI, .anthropicAPI, .kimiAPI, .cursorTeam, .typesafe, .perplexity: nil
         }
     }
 
@@ -89,6 +90,7 @@ enum MacDisplayItemID: String, CaseIterable, Codable, Hashable, Identifiable {
         case .windsurf: .windsurf
         case .jetBrainsAI: .jetBrainsAI
         case .zed: .zed
+        case .antigravity: .antigravity
         case .gemini: .gemini
         default: nil
         }

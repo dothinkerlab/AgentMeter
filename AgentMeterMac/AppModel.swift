@@ -244,7 +244,7 @@ final class AppModel: ObservableObject {
     static let staleThreshold: TimeInterval = 15 * 60
     static let cursorTeamInterval: TimeInterval = 10 * 60
     static let legacyTools: [ToolKind] = AgentToolSelection.defaultTools
-    static let tools: [ToolKind] = legacyTools + MacCodingProviderPreferences.tools + MacExtendedProviderPreferences.tools + [.arkCoding, .arkAgent]
+    static let tools: [ToolKind] = legacyTools + MacCodingProviderPreferences.tools + MacExtendedProviderPreferences.tools + [.arkCoding, .arkAgent, .antigravity]
     private static let toolDisplayOrderKey = "toolDisplayOrder"
     private static let showsStatusPercentageKey = "macShowsStatusPercentage"
     private static let hidesInactiveToolsKey = "hideInactiveTools"
@@ -272,7 +272,8 @@ final class AppModel: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard,
-        resetNotificationScheduler: FiveHourResetNotificationScheduling = FiveHourResetNotificationScheduler()
+        resetNotificationScheduler: FiveHourResetNotificationScheduling = FiveHourResetNotificationScheduler(),
+        antigravityController: MacAntigravityController? = nil
     ) {
         self.defaults = defaults
         self.geminiUsageSource = GeminiPreferences.usageSource(defaults: defaults)
@@ -280,7 +281,7 @@ final class AppModel: ObservableObject {
         self.geminiChromeProfileID = defaults.string(forKey: GeminiPreferences.profileKey) ?? ""
         self.perplexityController = MacPerplexityController(defaults: defaults)
         self.typeSafeController = MacTypeSafeController(defaults: defaults)
-        self.antigravityController = MacAntigravityController(
+        self.antigravityController = antigravityController ?? MacAntigravityController(
             defaults: defaults, cloudSync: MacAntigravityCloudSync(defaults: defaults)
         )
         self.arkPlanController = MacArkPlanController(defaults: defaults)
@@ -318,7 +319,7 @@ final class AppModel: ObservableObject {
         typeSafeObservation = typeSafeController.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
-        antigravityObservation = antigravityController.objectWillChange.sink { [weak self] _ in
+        antigravityObservation = self.antigravityController.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
     }
@@ -1362,7 +1363,13 @@ final class AppModel: ObservableObject {
 
     // MARK: - 给 UI / 菜单栏 label
 
-    var snapshots: [QuotaSnapshot] { results.compactMap(\.snapshot) + deviceCodingSnapshots + extendedResults.compactMap(\.snapshot) + arkPlanController.snapshots }
+    var snapshots: [QuotaSnapshot] {
+        results.compactMap(\.snapshot)
+            + deviceCodingSnapshots
+            + extendedResults.compactMap(\.snapshot)
+            + arkPlanController.snapshots
+            + [antigravityController.currentSnapshot].compactMap { $0 }
+    }
 
     var activeHealthIssues: [MacHealthIssue] {
         var issues: [MacHealthIssue] = []
@@ -1536,7 +1543,7 @@ final class AppModel: ObservableObject {
     var statusText: String {
         guard showsStatusPercentage else { return "" }
         guard let s = preferredSnapshot, let w = preferredStatusWindow(in: s) else { return "—" }
-        return "\(Int(w.remainingPercent))%"
+        return "\(Int(w.remainingPercent.rounded()))%"
     }
 
     var statusSymbol: String {
@@ -1545,8 +1552,43 @@ final class AppModel: ObservableObject {
     }
 
     /// 菜单栏默认展示 5 小时窗口的剩余额度;缺 5h 时才回落到最紧窗口。
-    private func preferredStatusWindow(in snapshot: QuotaSnapshot) -> QuotaWindow? {
-        snapshot.window(.fiveHour) ?? snapshot.tightestWindow
+    func preferredStatusWindow(in snapshot: QuotaSnapshot) -> QuotaWindow? {
+        Self.preferredStatusWindow(
+            in: snapshot,
+            antigravityQuota: snapshot.tool == .antigravity ? antigravityController.quota : nil
+        )
+    }
+
+    static func preferredStatusWindow(
+        in snapshot: QuotaSnapshot,
+        antigravityQuota: MacAntigravityQuota? = nil
+    ) -> QuotaWindow? {
+        if snapshot.tool == .antigravity {
+            if let bucketID = antigravityQuota?.preferredFiveHourBucketID,
+               let match = snapshot.windows.first(where: { $0.antigravityBucket?.id == bucketID }) {
+                return match
+            }
+            if let match = preferredAntigravityFiveHourWindow(in: snapshot) {
+                return match
+            }
+            return snapshot.tightestWindow
+        }
+        return snapshot.window(.fiveHour) ?? snapshot.tightestWindow
+    }
+
+    private static func preferredAntigravityFiveHourWindow(in snapshot: QuotaSnapshot) -> QuotaWindow? {
+        let isFiveHour: (QuotaWindow) -> Bool = { window in
+            if window.kind == .fiveHour { return true }
+            guard let bucket = window.antigravityBucket else { return false }
+            return AntigravityBucketDisplay.bucketRank(label: bucket.label, id: bucket.id) == 0
+        }
+        if let geminiMatch = snapshot.windows.first(where: {
+            guard let group = $0.antigravityBucket?.group else { return false }
+            return MacAntigravityQuota.isGeminiGroup(group) && isFiveHour($0)
+        }) {
+            return geminiMatch
+        }
+        return snapshot.windows.first(where: isFiveHour)
     }
 
     private func handleFiveHourResetNotificationSettingChange(_ enabled: Bool) async {

@@ -335,6 +335,207 @@ final class MacAntigravityQuotaTests: XCTestCase {
         XCTAssertFalse(controller.checking)
     }
 
+    @MainActor
+    func testDisplayMappingAndStatusBarPicksGeminiFiveHourFirst() async throws {
+        XCTAssertEqual(MacDisplayItemID.antigravity.toolKind, .antigravity)
+        XCTAssertNil(MacDisplayItemID.antigravity.manualProvider)
+        XCTAssertEqual(MacDisplayItemID.item(for: .antigravity), .antigravity)
+
+        let defaults = testDefaults()
+        let now = Date()
+        let initialQuota = MacAntigravityQuota(
+            groups: [
+                .init(
+                    name: "Claude and GPT models",
+                    buckets: [
+                        .init(id: "3p-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.12, resetsAt: nil),
+                        .init(id: "3p-5h", name: "5-hour", window: "5-hour", remainingFraction: 0.25, resetsAt: nil),
+                    ]
+                ),
+                .init(
+                    name: "Gemini Models",
+                    buckets: [
+                        .init(id: "gemini-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.05, resetsAt: nil),
+                        .init(id: "gemini-bucket-a", name: "Rolling", window: "5-hour", remainingFraction: 0.86, resetsAt: nil),
+                    ]
+                ),
+            ],
+            updatedAt: now
+        )
+        let source = FakeAntigravityQuotaSource(quota: initialQuota)
+        let controller = MacAntigravityController(
+            defaults: defaults,
+            now: { now },
+            cloudSync: nil,
+            fetch: { try await source.fetch() }
+        )
+        let model = AppModel(
+            defaults: defaults,
+            resetNotificationScheduler: NoOpResetNotificationScheduler(),
+            antigravityController: controller
+        )
+        model.setDisplayOrder([.antigravity] + model.displayOrder.filter { $0 != .antigravity })
+
+        controller.setEnabled(true)
+        await controller.collect(force: true)
+
+        XCTAssertEqual(model.preferredSnapshot?.tool, .antigravity)
+        XCTAssertEqual(model.statusText, "86%")
+        XCTAssertEqual(model.statusSymbol, "gauge")
+
+        // Real 0.0 remaining in Gemini 5H still formats as 0% rather than skipping to another bucket.
+        let zeroGeminiQuota = MacAntigravityQuota(
+            groups: [
+                .init(
+                    name: "Claude and GPT models",
+                    buckets: [
+                        .init(id: "3p-5h", name: "5-hour", window: "5-hour", remainingFraction: 0.90, resetsAt: nil),
+                    ]
+                ),
+                .init(
+                    name: "Gemini Models",
+                    buckets: [
+                        .init(id: "gemini-5h", name: "5-hour", window: nil, remainingFraction: 0.0, resetsAt: nil),
+                        .init(id: "gemini-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.70, resetsAt: nil),
+                    ]
+                ),
+            ],
+            updatedAt: now
+        )
+        await source.setQuota(zeroGeminiQuota)
+        await controller.collect(force: true)
+        XCTAssertEqual(model.statusText, "0%")
+
+        // Without a Gemini group, falls back to the first group's 5H bucket.
+        let noGeminiQuota = MacAntigravityQuota(
+            groups: [
+                .init(
+                    name: "Claude and GPT models",
+                    buckets: [
+                        .init(id: "3p-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.15, resetsAt: nil),
+                        .init(id: "3p-5h", name: "Five Hour", window: nil, remainingFraction: 0.64, resetsAt: nil),
+                    ]
+                ),
+                .init(
+                    name: "Other models",
+                    buckets: [
+                        .init(id: "other-5h", name: "5-hour", window: "5-hour", remainingFraction: 0.30, resetsAt: nil),
+                    ]
+                ),
+            ],
+            updatedAt: now
+        )
+        await source.setQuota(noGeminiQuota)
+        await controller.collect(force: true)
+        XCTAssertEqual(model.statusText, "64%")
+
+        // Without any 5H bucket, falls back to tightestWindow across all groups.
+        let weeklyOnlyQuota = MacAntigravityQuota(
+            groups: [
+                .init(
+                    name: "Gemini Models",
+                    buckets: [
+                        .init(id: "gemini-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.72, resetsAt: nil),
+                    ]
+                ),
+                .init(
+                    name: "Claude and GPT models",
+                    buckets: [
+                        .init(id: "3p-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.31, resetsAt: nil),
+                    ]
+                ),
+            ],
+            updatedAt: now
+        )
+        await source.setQuota(weeklyOnlyQuota)
+        await controller.collect(force: true)
+        XCTAssertEqual(model.statusText, "31%")
+    }
+
+    @MainActor
+    func testAntigravityStatusBarStaleInitialFailureHideAndDisable() async throws {
+        let now = Date()
+        let quota = MacAntigravityQuota(
+            groups: [
+                .init(
+                    name: "Gemini Models",
+                    buckets: [
+                        .init(id: "gemini-weekly", name: "Weekly", window: "weekly", remainingFraction: 0.80, resetsAt: nil),
+                        .init(id: "gemini-5h", name: "5-hour", window: "5-hour", remainingFraction: 0.45, resetsAt: nil),
+                    ]
+                ),
+            ],
+            updatedAt: now
+        )
+
+        // Initial failure before any success -> "—" and warning symbol.
+        let initialFailDefaults = testDefaults()
+        let initialFailSource = FakeAntigravityQuotaSource(quota: quota)
+        await initialFailSource.setFailure(.timedOut)
+        let initialFailController = MacAntigravityController(
+            defaults: initialFailDefaults,
+            now: { now },
+            cloudSync: nil,
+            fetch: { try await initialFailSource.fetch() }
+        )
+        let initialFailModel = AppModel(
+            defaults: initialFailDefaults,
+            resetNotificationScheduler: NoOpResetNotificationScheduler(),
+            antigravityController: initialFailController
+        )
+        initialFailModel.setDisplayOrder([.antigravity] + initialFailModel.displayOrder.filter { $0 != .antigravity })
+        initialFailController.setEnabled(true)
+        await initialFailController.collect(force: true)
+
+        XCTAssertEqual(initialFailModel.preferredSnapshot?.tool, .antigravity)
+        XCTAssertEqual(initialFailModel.preferredSnapshot?.confidence, .unknown)
+        XCTAssertEqual(initialFailModel.statusText, "—")
+        XCTAssertEqual(initialFailModel.statusSymbol, "exclamationmark.triangle")
+
+        // Subsequent failure after success retains last Gemini 5H % and marks stale.
+        let defaults = testDefaults()
+        let source = FakeAntigravityQuotaSource(quota: quota)
+        let controller = MacAntigravityController(
+            defaults: defaults,
+            now: { now },
+            cloudSync: nil,
+            fetch: { try await source.fetch() }
+        )
+        let model = AppModel(
+            defaults: defaults,
+            resetNotificationScheduler: NoOpResetNotificationScheduler(),
+            antigravityController: controller
+        )
+        model.setDisplayOrder([.antigravity] + model.displayOrder.filter { $0 != .antigravity })
+        controller.setEnabled(true)
+        await controller.collect(force: true)
+        XCTAssertEqual(model.statusText, "45%")
+        XCTAssertEqual(model.statusSymbol, "gauge")
+
+        await source.setFailure(.commandFailed)
+        await controller.collect(force: true)
+        let staleSnapshot = try XCTUnwrap(model.preferredSnapshot)
+        XCTAssertEqual(staleSnapshot.tool, .antigravity)
+        XCTAssertEqual(staleSnapshot.confidence, .stale)
+        XCTAssertTrue(model.isStale(staleSnapshot))
+        XCTAssertEqual(model.statusText, "45%")
+        XCTAssertEqual(model.statusSymbol, "exclamationmark.triangle")
+
+        // Hiding from main removes Antigravity from preferredSnapshot / statusText.
+        model.setDisplayItemVisible(.antigravity, visible: false)
+        XCTAssertNil(model.preferredSnapshot)
+        XCTAssertEqual(model.statusText, "—")
+
+        // Re-showing restores it; disabling clears it completely.
+        model.setDisplayItemVisible(.antigravity, visible: true)
+        XCTAssertEqual(model.preferredSnapshot?.tool, .antigravity)
+        XCTAssertEqual(model.statusText, "45%")
+
+        controller.setEnabled(false)
+        XCTAssertNil(model.preferredSnapshot)
+        XCTAssertEqual(model.statusText, "—")
+    }
+
     private func checkFailure(_ cli: MacAntigravityCLI, _ expected: MacAntigravityFailure,
                               file: StaticString = #filePath, line: UInt = #line) async {
         do {
@@ -417,9 +618,14 @@ private actor FakeAgy {
     }
 }
 
+private struct NoOpResetNotificationScheduler: FiveHourResetNotificationScheduling {
+    func scheduleResetAlerts(for snapshots: [QuotaSnapshot]) async {}
+    func cancelResetAlerts() async {}
+}
+
 private actor FakeAntigravityQuotaSource {
     private(set) var calls = 0
-    let quota: MacAntigravityQuota
+    var quota: MacAntigravityQuota
     let suspended: Bool
     var failure: MacAntigravityFailure?
     var started: CheckedContinuation<Void, Never>?
@@ -430,7 +636,8 @@ private actor FakeAntigravityQuotaSource {
         self.suspended = suspended
     }
 
-    func setFailure(_ value: MacAntigravityFailure) { failure = value }
+    func setQuota(_ value: MacAntigravityQuota) { quota = value }
+    func setFailure(_ value: MacAntigravityFailure?) { failure = value }
 
     func fetch() async throws -> MacAntigravityQuota {
         calls += 1

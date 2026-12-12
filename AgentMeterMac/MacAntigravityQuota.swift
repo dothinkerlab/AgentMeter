@@ -45,6 +45,23 @@ struct MacAntigravityQuota: Equatable, Sendable {
                              collectedBy: .mac, source: Self.source, updatedAt: updatedAt)
     }
 
+    static func isGeminiGroup(_ name: String) -> Bool {
+        name.localizedCaseInsensitiveContains("gemini")
+    }
+
+    /// Selects the 5H bucket ID from the first Gemini group (falling back to the
+    /// first group's 5H bucket in encounter order if no Gemini group has one).
+    var preferredFiveHourBucketID: String? {
+        let isFiveHour: (Bucket) -> Bool = { bucket in
+            AntigravityBucketDisplay.bucketRank(label: bucket.name, id: bucket.id, window: bucket.window) == 0
+        }
+        if let geminiGroup = groups.first(where: { Self.isGeminiGroup($0.name) && $0.buckets.contains(where: isFiveHour) }),
+           let bucket = geminiGroup.buckets.first(where: isFiveHour) {
+            return bucket.id
+        }
+        return groups.lazy.flatMap(\.buckets).first(where: isFiveHour)?.id
+    }
+
     static func parse(_ data: Data, now: Date) throws -> Self {
         guard let report = try? JSONDecoder().decode(Report.self, from: data),
               report.status == "SUCCESS", report.numTurns == 0, report.command.name == "usage" else {
