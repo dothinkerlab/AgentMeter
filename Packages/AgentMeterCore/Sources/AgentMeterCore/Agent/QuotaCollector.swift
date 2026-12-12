@@ -247,6 +247,12 @@ public struct QuotaCollector: Sendable {
              GLMCodingPlanAdapter.FetchError.decode,
              MiniMaxTokenPlanAdapter.FetchError.decode:
             return .responseChanged
+        case is GeminiCLIAdapter.FetchError:
+            return GeminiCLIAdapter.staleReason(for: error)
+        case is GeminiWebAdapter.FetchError:
+            return GeminiWebAdapter.staleReason(for: error)
+        case let failure as ProviderRequestFailure:
+            return failure.reason
         default:
             return .unknownFailure
         }
@@ -271,6 +277,7 @@ public struct QuotaCollector: Sendable {
         case .jetBrainsAI: return JetBrainsAILocalAdapter.source
         case .zed: return ZedUsageAdapter.source
         case .antigravity: return "antigravity_cli_usage"
+        case .gemini: return GeminiCLIAdapter.source
         }
     }
 
@@ -287,7 +294,7 @@ public struct QuotaCollector: Sendable {
             return try await CursorPlanAdapter().fetch(
                 accessToken: creds.accessToken, fallbackPlan: creds.subscriptionType)
         case .arkCoding, .arkAgent, .kimiCode, .glmCoding, .miniMax, .openCode, .deepSeek, .openRouter, .grok,
-             .copilot, .windsurf, .jetBrainsAI, .zed, .antigravity:
+             .copilot, .windsurf, .jetBrainsAI, .zed, .antigravity, .gemini:
             throw UnsupportedTool(tool: tool)
         }
     }

@@ -253,7 +253,7 @@ struct MenuBarContentView: View {
     private func displayRow(for item: MacDisplayItemID) -> some View {
         switch item {
         case .codex, .claudeCode, .cursor, .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent,
-             .copilot, .windsurf, .jetBrainsAI, .zed:
+             .copilot, .windsurf, .jetBrainsAI, .zed, .gemini:
             if let snapshot = model.snapshot(for: item) {
                 ToolRow(
                     name: displayName(for: snapshot.tool),
@@ -622,7 +622,10 @@ struct MenuBarContentView: View {
     // MARK: - 窗口排序 / 文案
 
     private func orderedWindows(_ windows: [QuotaWindow]) -> [QuotaWindow] {
-        windows.sorted { rank($0.kind) < rank($1.kind) }
+        if windows.allSatisfy({ $0.kind == .modelBucket }) {
+            return windows
+        }
+        return windows.sorted { rank($0.kind) < rank($1.kind) }
     }
 
     private func rank(_ kind: WindowKind) -> Int {
@@ -639,13 +642,13 @@ struct MenuBarContentView: View {
         case .editPredictions: return 0
         case .messages: return 0
         case .flowActions: return 1
-        case .antigravityBucket: return 0
+        case .antigravityBucket, .modelBucket: return 0
         }
     }
 
     /// 行底部合并的重置说明:「5 小时 4h59m · 每周 2d0h 后重置」。全部已重置则「均已重置」。
     private func resetSummary(_ windows: [QuotaWindow]) -> String {
-        let ordered = orderedWindows(windows)
+        let ordered = orderedWindows(windows).filter { $0.kind != .modelBucket }
         let future = ordered.compactMap { window -> (WindowKind, Date)? in
             guard let reset = window.resetsAt, reset.timeIntervalSinceNow > 0 else { return nil }
             return (window.kind, reset)
@@ -674,6 +677,7 @@ struct MenuBarContentView: View {
         case .jetBrainsAI: return "JetBrains AI"
         case .zed: return "Zed"
         case .antigravity: return "Antigravity"
+        case .gemini: return "Gemini"
         }
     }
 
@@ -727,6 +731,12 @@ struct MenuBarContentView: View {
         guard model.isStale(snapshot) else { return nil }
         switch snapshot.staleReason {
         case .authExpired:
+            if snapshot.tool == .gemini {
+                if snapshot.source == GeminiWebAdapter.source {
+                    return L10n.string("Gemini 网页会话已过期。请在 Chrome 重新登录 gemini.google.com/usage 或更新手动 Cookie。")
+                }
+                return L10n.string("Gemini CLI 登录令牌已失效。请在终端运行 gemini 刷新登录后重试。")
+            }
             return L10n.format("登录状态可能已失效。请在 %@ 重新登录。", displayName(for: snapshot.tool))
         case .credentialReadFailed:
             return L10n.format("无法读取本机登录凭据。请确认 %@ 已登录并允许 AgentMeter 读取。", displayName(for: snapshot.tool))
@@ -793,23 +803,34 @@ struct ToolRow: View {
                 }
 
                 VStack(spacing: 7) {
-                    ForEach(windows, id: \.kind) { w in
-                        VStack(alignment: .leading, spacing: 3) {
-                            WindowLine(label: labelFor(w.kind), remaining: w.remainingPercent, brand: brand)
-                            if tool == .arkCoding || tool == .arkAgent || tool == .miniMax {
-                                Text(w.resetsAt.map { L10n.format("重置时间：%@", $0.formatted(date: .abbreviated, time: .standard)) }
-                                     ?? L10n.string("重置时间未知"))
-                                    .font(.system(size: 10)).foregroundColor(Color.menuTertiaryText)
+                    ForEach(windows, id: \.displayIdentifier) { w in
+                        if w.kind == .modelBucket || w.modelBucket != nil {
+                            ModelBucketLine(
+                                label: w.modelBucket?.label ?? labelFor(w.kind),
+                                remaining: w.remainingPercent,
+                                resetsAt: w.resetsAt,
+                                brand: brand
+                            )
+                        } else {
+                            VStack(alignment: .leading, spacing: 3) {
+                                WindowLine(label: labelFor(w.kind), remaining: w.remainingPercent, brand: brand)
+                                if tool == .arkCoding || tool == .arkAgent || tool == .miniMax {
+                                    Text(w.resetsAt.map { L10n.format("重置时间：%@", $0.formatted(date: .abbreviated, time: .standard)) }
+                                         ?? L10n.string("重置时间未知"))
+                                        .font(.system(size: 10)).foregroundColor(Color.menuTertiaryText)
+                                }
                             }
                         }
                     }
                 }
                 .padding(.top, 11)
 
-                Text(resetSummary)
-                    .font(.system(size: 10.5))
-                    .foregroundColor(Color.menuTertiaryText)
-                    .padding(.top, 8)
+                if !resetSummary.isEmpty {
+                    Text(resetSummary)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Color.menuTertiaryText)
+                        .padding(.top, 8)
+                }
 
                 if let resetCredits,
                    resetCredits.confidence != .unknown,
@@ -927,11 +948,50 @@ private struct MacResetCreditsSummary: View {
     }
 }
 
+private struct WindowLineAppearance {
+    let remaining: Double
+    let brand: Brand
+
+    private var severity: Int {
+        if remaining <= 0 { return 2 }       // 耗尽
+        if remaining <= 10 { return 1 }      // 接近上限
+        return 0
+    }
+
+    var fill: Color {
+        switch severity {
+        case 2: return Color.menuStatusDanger
+        case 1: return Color.menuStatusWarning
+        default: return brand.accent
+        }
+    }
+
+    var track: Color {
+        switch severity {
+        case 2: return Color.menuStatusDanger.opacity(0.16)
+        case 1: return Color.menuStatusWarning.opacity(0.16)
+        default: return brand.accent.opacity(0.14)
+        }
+    }
+
+    var pctColor: Color {
+        switch severity {
+        case 2: return Color.menuStatusDanger
+        case 1: return Color.menuStatusWarning
+        default: return Color.primary
+        }
+    }
+}
+
 /// 一条细行进度:label(定宽) + 进度条 + 百分比(定宽)。按剩余量做语义配色。
 private struct WindowLine: View {
     let label: String
     let remaining: Double   // 剩余 %, 0–100
     let brand: Brand
+
+    private var appearance: WindowLineAppearance {
+        WindowLineAppearance(remaining: remaining, brand: brand)
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -942,8 +1002,8 @@ private struct WindowLine: View {
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(track)
-                    Capsule().fill(fill)
+                    Capsule().fill(appearance.track)
+                    Capsule().fill(appearance.fill)
                         .frame(width: geo.size.width * max(0, min(1, remaining / 100)))
                 }
             }
@@ -951,39 +1011,50 @@ private struct WindowLine: View {
 
             Text("\(Int(remaining.rounded()))%")
                 .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
-                .foregroundColor(pctColor)
+                .foregroundColor(appearance.pctColor)
                 .frame(width: 32, alignment: .trailing)
         }
     }
+}
 
-    private var severity: Int {
-        if remaining <= 0 { return 2 }       // 耗尽
-        if remaining <= 10 { return 1 }      // 接近上限
-        return 0
+private struct ModelBucketLine: View {
+    let label: String
+    let remaining: Double
+    let resetsAt: Date?
+    let brand: Brand
+
+    private var appearance: WindowLineAppearance {
+        WindowLineAppearance(remaining: remaining, brand: brand)
     }
 
-    private var fill: Color {
-        switch severity {
-        case 2: return Color.menuStatusDanger
-        case 1: return Color.menuStatusWarning
-        default: return brand.accent
-        }
-    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(label)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Color.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text("\(Int(remaining.rounded()))%")
+                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(appearance.pctColor)
+            }
 
-    private var track: Color {
-        switch severity {
-        case 2: return Color.menuStatusDanger.opacity(0.16)
-        case 1: return Color.menuStatusWarning.opacity(0.16)
-        default: return brand.accent.opacity(0.14)
-        }
-    }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(appearance.track)
+                    Capsule().fill(appearance.fill)
+                        .frame(width: geo.size.width * max(0, min(1, remaining / 100)))
+                }
+            }
+            .frame(height: 6)
 
-    private var pctColor: Color {
-        switch severity {
-        case 2: return Color.menuStatusDanger
-        case 1: return Color.menuStatusWarning
-        default: return Color.primary
+            Text(resetsAt.map { L10n.format("重置时间：%@", $0.formatted(date: .abbreviated, time: .shortened)) }
+                 ?? L10n.string("重置时间未知"))
+                .font(.system(size: 10))
+                .foregroundColor(Color.menuTertiaryText)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1108,6 +1179,10 @@ private struct BrandMark: View {
             Text("G").font(.system(size: 11, weight: .bold)).foregroundColor(Color.menuOnBrand)
         case .zed:
             Text("Z").font(.system(size: 11, weight: .bold)).foregroundColor(Color.menuOnBrand)
+        case .gemini:
+            Image(systemName: "sparkle")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(Color.menuOnBrand)
         }
     }
 }
@@ -1157,6 +1232,8 @@ func brand(for tool: ToolKind) -> Brand {
         return Brand(accent: Color(red: 0.26, green: 0.52, blue: 0.96))
     case .zed:
         return Brand(accent: Color(red: 0.28, green: 0.46, blue: 0.31))
+    case .gemini:
+        return Brand(accent: Color(red: 0.31, green: 0.42, blue: 0.95))
     case .openCode:
         return Brand(accent: .menuBrandOpenCode)
     case .deepSeek:

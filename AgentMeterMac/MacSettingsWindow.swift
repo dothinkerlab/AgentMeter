@@ -96,7 +96,11 @@ struct MacSettingsView: View {
         case .general:
             MacGeneralSettingsView(model: model)
         case let .automatic(provider):
-            MacAutomaticProviderDetail(provider: provider, model: model)
+            if provider == .gemini {
+                MacGeminiSettingsView(model: model)
+            } else {
+                MacAutomaticProviderDetail(provider: provider, model: model)
+            }
         case .antigravity:
             MacAntigravitySettingsView(controller: model.antigravityController)
         case let .manual(provider):
@@ -255,6 +259,192 @@ private struct MacGeneralSettingsView: View {
     }
 }
 
+private struct MacGeminiSettingsView: View {
+    @ObservedObject var model: AppModel
+    @State private var cookieInput = ""
+    @State private var inputError: String?
+    @State private var confirmRemoval = false
+
+    private var isEnabled: Bool { model.isExtendedProviderEnabled(.gemini) }
+
+    var body: some View {
+        Form {
+            Section {
+                ProviderDetailHeader(
+                    name: "Gemini",
+                    mark: "✦",
+                    tint: Color(red: 0.31, green: 0.42, blue: 0.95),
+                    state: model.automaticPlanProviderState(.gemini)
+                )
+                if isEnabled {
+                    Button(L10n.string("暂停采集")) {
+                        Task { _ = await model.setExtendedProviderEnabled(.gemini, enabled: false) }
+                    }
+                    .disabled(model.geminiChecking)
+                } else {
+                    Button(L10n.string("启用并检测")) {
+                        Task { _ = await model.setExtendedProviderEnabled(.gemini, enabled: true) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.geminiChecking)
+                }
+            }
+
+            Section(L10n.string("数据来源")) {
+                Picker(L10n.string("来源"), selection: Binding(
+                    get: { model.geminiUsageSource },
+                    set: { value in
+                        inputError = nil
+                        cookieInput = ""
+                        model.setGeminiUsageSource(value)
+                        Task {
+                            await model.loadGeminiSettings()
+                            if model.isExtendedProviderEnabled(.gemini) {
+                                await model.refreshGemini(allowInteraction: false)
+                            }
+                        }
+                    }
+                )) {
+                    Text(L10n.string("Gemini App / 网页端")).tag(GeminiUsageSource.web)
+                    Text("Gemini CLI").tag(GeminiUsageSource.cli)
+                }
+
+                if model.geminiUsageSource == .web {
+                    Text(L10n.string("读取 gemini.google.com/usage 的 5 小时与每周额度（与 Gemini Mac App 共用），与 Google Antigravity 独立。开启后通过私有 iCloud 同步到同一 Apple ID 的 iPhone 和 Watch，暂停采集会清除云端记录。"))
+                    Picker(L10n.string("凭据来源"), selection: Binding(
+                        get: { model.geminiWebCookieSource },
+                        set: { value in
+                            inputError = nil
+                            cookieInput = ""
+                            model.setGeminiWebCookieSource(value)
+                            Task {
+                                await model.loadGeminiSettings()
+                                if model.isExtendedProviderEnabled(.gemini) {
+                                    await model.refreshGemini(allowInteraction: false)
+                                }
+                            }
+                        }
+                    )) {
+                        Text(L10n.string("Chrome 自动读取")).tag(GeminiWebCookieSource.auto)
+                        Text(L10n.string("手动 Cookie")).tag(GeminiWebCookieSource.manual)
+                    }
+
+                    if model.geminiWebCookieSource == .auto {
+                        Text(L10n.string("自动模式只读 Chrome 中 gemini.google.com 的会话 Cookie；首次连接可能请求钥匙串授权，后台刷新不会弹窗。"))
+                            .foregroundStyle(.secondary)
+                        if model.geminiChromeProfiles.count > 1 || !model.geminiChromeProfileID.isEmpty {
+                            Picker(L10n.string("Chrome 配置"), selection: Binding(
+                                get: { model.geminiChromeProfileID },
+                                set: { value in
+                                    model.setGeminiChromeProfile(value)
+                                    Task {
+                                        if model.isExtendedProviderEnabled(.gemini) {
+                                            await model.refreshGemini(allowInteraction: false)
+                                        }
+                                    }
+                                }
+                            )) {
+                                if !model.geminiChromeProfiles.contains(where: { $0.id == model.geminiChromeProfileID }) {
+                                    Text(L10n.string("原 Chrome 配置不可用")).tag(model.geminiChromeProfileID)
+                                }
+                                ForEach(model.geminiChromeProfiles) { profile in
+                                    Text(profile.name).tag(profile.id)
+                                }
+                            }
+                        }
+                        Button(L10n.string("重新检测 Chrome 配置")) {
+                            Task { await model.loadGeminiSettings() }
+                        }
+                    } else {
+                        SecureField("Cookie header", text: $cookieInput)
+                            .font(.system(.body, design: .monospaced))
+                            .environment(\.layoutDirection, .leftToRight)
+                        if model.geminiHasManualCookie {
+                            Text(L10n.string("已保存 Cookie；留空可继续使用，输入新值可替换。"))
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(L10n.string("在 gemini.google.com/usage 打开浏览器开发者工具 Network，从已登录请求的 Request Headers 复制完整 Cookie。"))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Button(model.geminiWebCookieSource == .manual && !cookieInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                           ? L10n.string("保存并连接") : L10n.string("重新连接")) {
+                        connect()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.geminiChecking || (model.geminiWebCookieSource == .manual
+                        && cookieInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && !model.geminiHasManualCookie))
+
+                    Link(L10n.string("打开 Gemini 用量页"), destination: GeminiWebAdapter.usagePageURL)
+                    if model.geminiHasManualCookie {
+                        Button(L10n.string("删除手动 Cookie"), role: .destructive) { confirmRemoval = true }
+                    }
+                } else {
+                    Text(L10n.string("只读读取本机 ~/.gemini/oauth_creds.json，通过 Cloud Code Assist 接口查询各模型组额度。开启后自动同步到同一 Apple ID 的 iPhone 和 Watch，暂停采集会清除云端记录。"))
+                    Text(L10n.string("AgentMeter 仅以只读方式读取本地凭据，不刷新或修改 ~/.gemini/oauth_creds.json；若令牌过期，请在终端重新运行 gemini 后重试。"))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        Task { await model.refreshGemini(allowInteraction: false) }
+                    } label: {
+                        Label(L10n.string("重新检测"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(!isEnabled || model.geminiChecking)
+                }
+            }
+
+            if let message = inputError ?? model.geminiErrorMessage {
+                Section(L10n.string("下一步")) {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Gemini")
+        .task { await model.loadGeminiSettings() }
+        .confirmationDialog(L10n.string("删除手动 Cookie？"), isPresented: $confirmRemoval) {
+            Button(L10n.string("删除手动 Cookie"), role: .destructive) {
+                do {
+                    try model.deleteGeminiManualCookie()
+                    inputError = nil
+                    cookieInput = ""
+                } catch {
+                    inputError = L10n.string("无法移除此 Mac 的凭据。")
+                }
+            }
+            Button(L10n.string("取消"), role: .cancel) {}
+        }
+    }
+
+    private func connect() {
+        inputError = nil
+        let trimmed = cookieInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if model.geminiUsageSource == .web && model.geminiWebCookieSource == .manual && !trimmed.isEmpty {
+            do {
+                try model.saveGeminiManualCookie(cookieInput)
+                cookieInput = ""
+            } catch let failure as GeminiWebAdapter.FetchError {
+                inputError = failure == .invalidCookie
+                    ? L10n.string("Cookie 格式无效，请复制完整的 Cookie header，且不要包含换行。")
+                    : L10n.string("无法把凭据安全保存到此 Mac。")
+                return
+            } catch {
+                inputError = L10n.string("无法把凭据安全保存到此 Mac。")
+                return
+            }
+        }
+        Task {
+            if model.isExtendedProviderEnabled(.gemini) {
+                await model.refreshGemini(allowInteraction: true)
+            } else {
+                _ = await model.setExtendedProviderEnabled(.gemini, enabled: true)
+            }
+        }
+    }
+}
+
 private struct MacAutomaticProviderDetail: View {
     let provider: PlanProviderKind
     @ObservedObject var model: AppModel
@@ -286,9 +476,7 @@ private struct MacAutomaticProviderDetail: View {
 
             Section(L10n.string("数据来源")) {
                 Text(sourceDescription)
-                Text(provider == .cursor
-                     ? L10n.string("AgentMeter 以只读方式访问 Cursor 本机登录数据库，不刷新 token，也不修改 Cursor 数据。")
-                     : L10n.string("AgentMeter 不保存或接管登录流程；请先在对应 CLI 中完成登录。"))
+                Text(readOnlyNotice)
                     .foregroundStyle(.secondary)
             }
 
@@ -316,6 +504,17 @@ private struct MacAutomaticProviderDetail: View {
         .navigationTitle(provider.settingsDisplayName)
     }
 
+    private var readOnlyNotice: String {
+        switch provider {
+        case .cursor:
+            L10n.string("AgentMeter 以只读方式访问 Cursor 本机登录数据库，不刷新 token，也不修改 Cursor 数据。")
+        case .gemini:
+            L10n.string("AgentMeter 仅以只读方式读取本地凭据，不刷新或修改 ~/.gemini/oauth_creds.json；若令牌过期，请在终端重新运行 gemini 后重试。")
+        default:
+            L10n.string("AgentMeter 不保存或接管登录流程；请先在对应 CLI 中完成登录。")
+        }
+    }
+
     private var sourceDescription: String {
         switch provider {
         case .chatGPT: L10n.string("用量由此 Mac 的 Codex CLI 登录自动采集。")
@@ -324,6 +523,7 @@ private struct MacAutomaticProviderDetail: View {
         case .windsurf: L10n.string("只读 Windsurf 本机额度缓存，不读取浏览器 Cookie。")
         case .jetBrainsAI: L10n.string("只读最近使用的 JetBrains IDE AI Assistant 额度文件。")
         case .zed: L10n.string("读取 Zed 本机 Keychain 登录并查询 Zed Cloud 额度。")
+        case .gemini: L10n.string("只读读取本机 ~/.gemini/oauth_creds.json，通过 Cloud Code Assist 接口查询各模型组额度。开启后自动同步到同一 Apple ID 的 iPhone 和 Watch，暂停采集会清除云端记录。")
         case .copilot: ""
         case .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent: ""
         }
@@ -337,6 +537,7 @@ private struct MacAutomaticProviderDetail: View {
         case .windsurf: L10n.string("打开 Windsurf 使用一次 AI 功能，然后回到这里重新检测。")
         case .jetBrainsAI: L10n.string("在 JetBrains IDE 中启用并使用 AI Assistant，然后回到这里重新检测。")
         case .zed: L10n.string("在 Zed 中完成登录，并允许 AgentMeter 只读访问对应 Keychain 项目。")
+        case .gemini: L10n.string("在终端运行 gemini 并使用 Google 账号完成 OAuth 登录（不支持 API Key 或 Vertex AI 模式），然后回到这里重新检测。")
         case .copilot: ""
         case .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent: ""
         }
@@ -1091,6 +1292,7 @@ private extension PlanProviderKind {
         case .windsurf: "Windsurf"
         case .jetBrainsAI: "JetBrains AI"
         case .zed: "Zed"
+        case .gemini: "Gemini"
         case .arkCoding: "Ark Coding Plan"
         case .arkAgent: "Ark Agent Plan"
         default: manualProvider!.settingsDisplayName
@@ -1105,6 +1307,7 @@ private extension PlanProviderKind {
         case .windsurf: "W"
         case .jetBrainsAI: "JB"
         case .zed: "Z"
+        case .gemini: "✦"
         case .arkCoding, .arkAgent: "Ark"
         default: manualProvider!.settingsMonogram
         }
@@ -1118,6 +1321,7 @@ private extension PlanProviderKind {
         case .windsurf: Color(red: 0.10, green: 0.55, blue: 0.72)
         case .jetBrainsAI: Color(red: 0.64, green: 0.20, blue: 0.78)
         case .zed: Color(red: 0.28, green: 0.46, blue: 0.31)
+        case .gemini: Color(red: 0.31, green: 0.42, blue: 0.95)
         case .arkCoding, .arkAgent: .blue
         default: manualProvider!.settingsTint
         }
@@ -1229,6 +1433,7 @@ private extension MacDisplayItemID {
         case .jetBrainsAI: "JetBrains AI"
         case .zed: "Zed"
         case .antigravity: healthDisplayName
+        case .gemini: "Gemini"
         case .arkCoding: "Ark Coding Plan"
         case .arkAgent: "Ark Agent Plan"
         }
@@ -1243,6 +1448,7 @@ private extension MacDisplayItemID {
         case .jetBrainsAI: "JB"
         case .zed: "Z"
         case .antigravity: "G"
+        case .gemini: "✦"
         case .arkCoding, .arkAgent: "Ark"
         default: manualProvider!.settingsMonogram
         }
@@ -1257,6 +1463,7 @@ private extension MacDisplayItemID {
         case .jetBrainsAI: Color(red: 0.64, green: 0.20, blue: 0.78)
         case .zed: Color(red: 0.28, green: 0.46, blue: 0.31)
         case .antigravity: .blue
+        case .gemini: Color(red: 0.31, green: 0.42, blue: 0.95)
         case .arkCoding, .arkAgent: .blue
         default: manualProvider!.settingsTint
         }

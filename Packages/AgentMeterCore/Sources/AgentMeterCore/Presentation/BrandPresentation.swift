@@ -111,6 +111,7 @@ public enum BrandPresentation {
         case .jetBrainsAI: standard = "JetBrains AI"
         case .zed: standard = "Zed"
         case .antigravity: standard = short ? "Antigravity" : "Google Antigravity"
+        case .gemini: standard = "Gemini"
         }
         return text(standard, mode: mode)
     }

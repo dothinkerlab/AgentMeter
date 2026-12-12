@@ -101,6 +101,7 @@ struct FiveHourResetNotificationScheduler: FiveHourResetNotificationScheduling {
         case .jetBrainsAI: return "JetBrains AI"
         case .zed: return "Zed"
         case .antigravity: return "Antigravity"
+        case .gemini: return "Gemini"
         }
     }
 }

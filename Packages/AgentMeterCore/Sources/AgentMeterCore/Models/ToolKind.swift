@@ -19,6 +19,7 @@ public enum ToolKind: String, Codable, Sendable, CaseIterable, Hashable {
     case jetBrainsAI
     case zed
     case antigravity
+    case gemini
 }
 
 public extension ToolKind {
@@ -54,6 +55,7 @@ public enum WindowKind: String, Codable, Sendable {
     case messages
     case flowActions
     case antigravityBucket
+    case modelBucket
 }
 
 /// 数据新鲜度。不用 high/medium/low 这种主观档位 —— UI 靠 `source` + `updatedAt`

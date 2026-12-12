@@ -19,6 +19,7 @@ public enum ProviderCredentialStore {
         case copilot = "Copilot-credentials"
         case perplexityCookie = "PerplexityAccount-cookie"
         case typesafeCookie = "TypeSafeConsole-cookie"
+        case geminiWebCookie = "GeminiWeb-cookie"
     }
 
     public enum KeyError: Error, Equatable {

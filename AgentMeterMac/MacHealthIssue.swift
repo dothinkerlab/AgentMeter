@@ -135,6 +135,7 @@ extension MacDisplayItemID {
         case .jetBrainsAI: "JetBrains AI"
         case .zed: "Zed"
         case .antigravity: "Google Antigravity"
+        case .gemini: "Gemini"
         }
     }
 }

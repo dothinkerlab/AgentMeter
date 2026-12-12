@@ -26,7 +26,10 @@ public enum QuotaWindowLabelStyle {
 
 public enum QuotaWindowLabel {
     public static func string(for window: QuotaWindow, style: QuotaWindowLabelStyle) -> String {
-        window.antigravityBucket?.label ?? string(for: window.kind, style: style)
+        if let bucket = window.modelBucket {
+            return bucket.label
+        }
+        return window.antigravityBucket?.label ?? string(for: window.kind, style: style)
     }
 
     public static func string(for kind: WindowKind, style: QuotaWindowLabelStyle) -> String {
@@ -55,6 +58,7 @@ public enum QuotaWindowLabel {
         case .messages: return L10n.string("消息")
         case .flowActions: return L10n.string("Flow 操作")
         case .antigravityBucket: return L10n.string("额度")
+        case .modelBucket: return L10n.string("模型额度")
         }
     }
 
@@ -73,6 +77,7 @@ public enum QuotaWindowLabel {
         case .messages: return L10n.string("消息")
         case .flowActions: return L10n.string("Flow 操作")
         case .antigravityBucket: return L10n.string("额度")
+        case .modelBucket: return L10n.string("模型")
         }
     }
 
@@ -91,6 +96,7 @@ public enum QuotaWindowLabel {
         case .messages: return "Msg"
         case .flowActions: return "Flow"
         case .antigravityBucket: return "Quota"
+        case .modelBucket: return "Model"
         }
     }
 }

@@ -68,6 +68,7 @@ brew install --cask dothinkerlab/tap/agentmeter
 | 编程套餐额度 | Windsurf | 显式启用后检测 Mac 上已有的登录或本地额度缓存 |
 | 编程套餐额度 | JetBrains AI | 显式启用后检测 Mac 上已有的登录或本地额度缓存 |
 | 编程套餐额度 | Zed | 显式启用后检测 Mac 上已有的登录或本地额度缓存 |
+| 5 小时与每周或按模型额度，支持从 Mac 同步到兼容的 iPhone 和手表 App | Gemini | Mac 显式启用：支持 **Gemini App / 网页端**（`gemini.google.com/usage`，Chrome 自动或手动 Cookie，默认）与 **Gemini CLI**（只读 `~/.gemini/oauth_creds.json`），与 Antigravity 独立 |
 | 按模型组查看额度，支持从 Mac 同步到兼容的 iPhone 和手表 App | Google Antigravity | 独立 Antigravity CLI（`agy`）及已登录的个人 Google 账号 |
 | 个人编程与智能体套餐额度 | 火山方舟 Ark Coding Plan、Ark Agent Plan | 在 Mac 上配置有权查询对应套餐的火山引擎 Access Key ID 和 Secret Access Key |
 | 编程套餐额度 | Kimi Code | 在 Mac 或 iPhone 的服务商设置中配置 |
@@ -87,6 +88,7 @@ brew install --cask dothinkerlab/tap/agentmeter
 
 ### 特殊服务配置
 
+- **Gemini**：在 Mac 的 **设置 → Plan** 中启用 **Gemini**（与 **Google Antigravity** / `agy` 独立）。支持两种来源：**Gemini App / 网页端**（默认，通过 Chrome 会话或手动 Cookie 读取 `gemini.google.com/usage` 的 5 小时与每周额度，与 Gemini Mac App 共用）以及 **Gemini CLI**（只读 `~/.gemini/oauth_creds.json` 并通过 Cloud Code Assist 查询各模型额度；不支持 API Key 与 Vertex AI 模式）。清洗后的额度会同步至私有 iCloud 供兼容的 iPhone 与手表展示，暂停采集会清除云端记录。
 - **Google Antigravity**：[安装独立 CLI](https://antigravity.google/docs/cli/tutorial/)（v1.1.11 或更新版本），在终端运行 `agy` 并登录个人 Google 账号，再到 **设置 → Plan** 启用 **Google Antigravity**。Mac 通过 CLI 的只读 `/usage` 命令，按模型组读取剩余额度和重置时间。兼容的 iPhone 和 Apple Watch 客户端可通过同一 Apple 账户的私有 iCloud 读取这些数据。每个账户只在一台 Mac 启用采集，关闭后会清除云端记录。使用旧 Gemini CLI 的个人用户可参考 [Google 的迁移公告](https://github.com/google-gemini/gemini-cli/discussions/27274)。企业套餐、API 账单和购买的 AI Credits 不在此集成范围。
 - **TypeSafe API（Jev）**：在 Mac 显式启用，通过所选 Chrome profile 的控制台会话或手动 Cookie header 连接；推理 API key 不能替代控制台会话。首次连接可能请求 Keychain 授权。默认仅在 Mac 展示，开启同步后可向 iPhone、Widget 和 Watch 提供显示数据，凭据不进入 iCloud。详见[连接、数据口径与同步说明（英文）](docs/TYPESAFE.md)。
 - **Perplexity 账户积分**：在 Mac 显式启用，使用固定 Chrome profile 或手动 Cookie／session token；展示周期、购买与奖励积分，可单独开启显示数据同步，不包含开发者 API 成本历史。详见[配置、计算与同步说明](docs/PERPLEXITY.zh-CN.md)。

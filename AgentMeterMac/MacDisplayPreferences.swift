@@ -26,6 +26,7 @@ enum MacDisplayItemID: String, CaseIterable, Codable, Hashable, Identifiable {
     case jetBrainsAI
     case zed
     case antigravity
+    case gemini
 
     var id: String { rawValue }
 
@@ -46,6 +47,7 @@ enum MacDisplayItemID: String, CaseIterable, Codable, Hashable, Identifiable {
         case .windsurf: .windsurf
         case .jetBrainsAI: .jetBrainsAI
         case .zed: .zed
+        case .gemini: .gemini
         case .openAIAPI, .anthropicAPI, .kimiAPI, .cursorTeam, .typesafe, .perplexity, .antigravity: nil
         }
     }
@@ -66,7 +68,7 @@ enum MacDisplayItemID: String, CaseIterable, Codable, Hashable, Identifiable {
         case .typesafe: .typesafe
         case .perplexity: .perplexity
         case .copilot: .copilot
-        case .codex, .claudeCode, .cursor, .windsurf, .jetBrainsAI, .zed, .antigravity: nil
+        case .codex, .claudeCode, .cursor, .windsurf, .jetBrainsAI, .zed, .antigravity, .gemini: nil
         }
     }
 
@@ -87,6 +89,7 @@ enum MacDisplayItemID: String, CaseIterable, Codable, Hashable, Identifiable {
         case .windsurf: .windsurf
         case .jetBrainsAI: .jetBrainsAI
         case .zed: .zed
+        case .gemini: .gemini
         default: nil
         }
     }
@@ -134,7 +137,7 @@ enum MacDisplayPreferences {
 }
 
 enum MacExtendedProviderPreferences {
-    static let tools: [ToolKind] = [.copilot, .windsurf, .jetBrainsAI, .zed]
+    static let tools: [ToolKind] = [.copilot, .windsurf, .jetBrainsAI, .zed, .gemini]
 
     static func enabledKey(_ tool: ToolKind) -> String {
         "extendedProvider.\(tool.rawValue).enabled"

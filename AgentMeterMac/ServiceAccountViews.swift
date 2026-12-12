@@ -67,7 +67,7 @@ private struct ServiceAccountEditor: View {
     @State private var error: String?
     @State private var id = UUID()
     @State private var request: Task<Void, Never>?
-    private var profile: Bool { ["jetBrainsAI", "windsurf", "antigravity"].contains(provider) }
+    private var profile: Bool { ["jetBrainsAI", "windsurf", "antigravity", "gemini"].contains(provider) }
     private var secondaryLabel: String? {
         if profile { return "账号配置根目录" }
         switch provider {

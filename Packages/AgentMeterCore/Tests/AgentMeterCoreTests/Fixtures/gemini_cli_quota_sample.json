@@ -1,0 +1,39 @@
+{
+  "buckets": [
+    {
+      "modelId": "gemini-2.5-flash-lite",
+      "tokenType": "REQUESTS",
+      "remainingFraction": 0.92,
+      "resetTime": "2026-12-02T03:00:00Z"
+    },
+    {
+      "modelId": "gemini-2.5-pro",
+      "tokenType": "REQUESTS",
+      "remainingFraction": 0.85,
+      "resetTime": "2026-12-02T04:00:00.500Z"
+    },
+    {
+      "modelId": "gemini-2.5-pro",
+      "tokenType": "TOKENS",
+      "remainingFraction": 0.625,
+      "resetTime": "2026-12-02T02:30:00Z"
+    },
+    {
+      "modelId": "gemini-2.5-pro_vertex",
+      "tokenType": "REQUESTS",
+      "remainingFraction": 0.1,
+      "resetTime": "2026-12-02T01:00:00Z"
+    },
+    {
+      "modelId": "gemini-3-pro-preview",
+      "tokenType": "REQUESTS",
+      "remainingFraction": 0.0,
+      "resetTime": "2026-12-02T05:00:00Z"
+    },
+    {
+      "modelId": "gemini-2.5-flash",
+      "tokenType": "REQUESTS",
+      "remainingFraction": 1.0
+    }
+  ]
+}

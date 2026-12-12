@@ -15,6 +15,7 @@ public enum PlanProviderKind: String, CaseIterable, Sendable, Hashable {
     case windsurf
     case jetBrainsAI
     case zed
+    case gemini
 
     public enum CollectionMode: Sendable, Equatable {
         /// The Mac collector reads local CLI or configured cloud credentials. iPhone only consumes
@@ -38,12 +39,13 @@ public enum PlanProviderKind: String, CaseIterable, Sendable, Hashable {
         case .windsurf: .windsurf
         case .jetBrainsAI: .jetBrainsAI
         case .zed: .zed
+        case .gemini: .gemini
         }
     }
 
     public var manualProvider: ManualProviderKind? {
         switch self {
-        case .chatGPT, .claude, .cursor, .windsurf, .jetBrainsAI, .zed, .arkCoding, .arkAgent: nil
+        case .chatGPT, .claude, .cursor, .windsurf, .jetBrainsAI, .zed, .gemini, .arkCoding, .arkAgent: nil
         case .copilot: .copilot
         case .kimiCode: .kimiCode
         case .glmCoding: .glmCoding

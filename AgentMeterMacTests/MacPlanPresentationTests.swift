@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import SwiftUI
+import SweetCookieKit
 import AgentMeterCore
 @testable import AgentMeter
 
@@ -23,6 +24,135 @@ final class MacPlanPresentationTests: XCTestCase {
             isStale: true, staleLabel: "Paused", ageText: "10 min ago", warning: nil, windows: windows,
             resetSummary: "", resetCredits: nil, labelFor: { QuotaWindowLabel.string(for: $0, style: .short) })
         try await render(row, size: NSSize(width: 390, height: 310), name: "agentmeter-ark-quota-card")
+    }
+
+    func testGeminiMultiModelBucketToolRowRendersAndPreferencesPersist() async throws {
+        let suite = "GeminiPresentation.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(MacDisplayItemID.gemini.toolKind, .gemini)
+        XCTAssertNil(MacDisplayItemID.gemini.manualProvider)
+        XCTAssertEqual(MacDisplayItemID.item(for: .gemini), .gemini)
+        XCTAssertTrue(MacExtendedProviderPreferences.tools.contains(.gemini))
+        XCTAssertFalse(MacExtendedProviderPreferences.isEnabled(.gemini, defaults: defaults))
+        MacExtendedProviderPreferences.setEnabled(true, for: .gemini, defaults: defaults)
+        XCTAssertTrue(MacExtendedProviderPreferences.isEnabled(.gemini, defaults: defaults))
+        MacExtendedProviderPreferences.setEnabled(false, for: .gemini, defaults: defaults)
+        XCTAssertFalse(MacExtendedProviderPreferences.isEnabled(.gemini, defaults: defaults))
+        XCTAssertTrue(ServiceAccounts.providers.contains("gemini"))
+
+        let issues = MacHealthIssueBuilder.codingIssues(
+            item: .gemini,
+            outcome: .degraded,
+            snapshot: .unknown(tool: .gemini, source: GeminiCLIAdapter.source, reason: .authExpired)
+        )
+        XCTAssertEqual(issues, [MacHealthIssue(item: .gemini, kind: .collection, reason: .authExpired)])
+
+        let windows: [QuotaWindow] = [
+            .init(
+                usedPercent: 100,
+                resetsAt: Date().addingTimeInterval(3600),
+                kind: .modelBucket,
+                modelBucket: .init(id: "gemini-3-pro-preview", label: "Gemini 3 Pro", group: "Pro")
+            ),
+            .init(
+                usedPercent: 37.5,
+                resetsAt: Date().addingTimeInterval(7200),
+                kind: .modelBucket,
+                modelBucket: .init(id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", group: "Pro")
+            ),
+            .init(
+                usedPercent: 0,
+                resetsAt: nil,
+                kind: .modelBucket,
+                modelBucket: .init(id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", group: "Flash")
+            ),
+        ]
+        let row = ToolRow(
+            name: "Gemini",
+            plan: "AI Pro",
+            brand: brand(for: .gemini),
+            tool: .gemini,
+            isStale: false,
+            staleLabel: "",
+            ageText: "1m ago",
+            warning: nil,
+            windows: windows,
+            resetSummary: "",
+            resetCredits: nil,
+            labelFor: { QuotaWindowLabel.string(for: $0, style: .short) }
+        )
+        try await render(row, size: NSSize(width: 320, height: 260), name: "agentmeter-gemini-quota-card")
+
+        let webWindows: [QuotaWindow] = [
+            .init(usedPercent: 42.5, resetsAt: Date().addingTimeInterval(3600), kind: .fiveHour),
+            .init(usedPercent: 18, resetsAt: Date().addingTimeInterval(5 * 86400), kind: .sevenDay),
+        ]
+        let webRow = ToolRow(
+            name: "Gemini",
+            plan: "Pro",
+            brand: brand(for: .gemini),
+            tool: .gemini,
+            isStale: false,
+            staleLabel: "",
+            ageText: "1m ago",
+            warning: nil,
+            windows: webWindows,
+            resetSummary: "5h 1h0m · 7d 5d0h 后重置",
+            resetCredits: nil,
+            labelFor: { QuotaWindowLabel.string(for: $0, style: .short) }
+        )
+        try await render(webRow, size: NSSize(width: 320, height: 180), name: "agentmeter-gemini-web-quota-card")
+    }
+
+    func testGeminiChromeCookieScopesExpiryAndPaths() {
+        let now = Date()
+        func cookie(
+            _ name: String,
+            domain: String = "gemini.google.com",
+            path: String = "/",
+            expires: Date? = nil,
+            scope: BrowserCookieScope = .hostOnly
+        ) -> BrowserCookieRecord {
+            .init(
+                domain: domain,
+                name: name,
+                path: path,
+                value: "v",
+                expires: expires,
+                isSecure: true,
+                isHTTPOnly: true,
+                scope: scope
+            )
+        }
+
+        let records = [
+            cookie("SID", domain: "google.com", path: "/", scope: .domain),
+            cookie("__Secure-1PSID", domain: "gemini.google.com", path: "/", scope: .hostOnly),
+            cookie("hostPath", domain: "gemini.google.com", path: "/_/BardChatUi", scope: .hostOnly),
+            cookie("wrongHost", domain: "mail.google.com", path: "/", scope: .domain),
+            cookie("hostOnlyParent", domain: "google.com", path: "/", scope: .hostOnly),
+            cookie("wrongPath", domain: "gemini.google.com", path: "/app", scope: .hostOnly),
+            cookie("expired", domain: "gemini.google.com", path: "/", expires: now.addingTimeInterval(-10)),
+        ]
+
+        let header = MacGeminiChromeImporter.header(records, path: GeminiWebAdapter.queryPath, now: now)
+        XCTAssertEqual(header, "hostPath=v; __Secure-1PSID=v; SID=v")
+    }
+
+    func testGeminiPreferencesDefaultToWebAutoAndPersistChanges() throws {
+        let suite = "GeminiPrefs.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(GeminiPreferences.usageSource(defaults: defaults), .web)
+        XCTAssertEqual(GeminiPreferences.cookieSource(defaults: defaults), .auto)
+
+        defaults.set(GeminiUsageSource.cli.rawValue, forKey: GeminiPreferences.usageSourceKey)
+        defaults.set(GeminiWebCookieSource.manual.rawValue, forKey: GeminiPreferences.cookieSourceKey)
+        XCTAssertEqual(GeminiPreferences.usageSource(defaults: defaults), .cli)
+        XCTAssertEqual(GeminiPreferences.cookieSource(defaults: defaults), .manual)
     }
     private func render<V: View>(_ root: V, size: NSSize, name: String) async throws {
         let host = NSHostingView(rootView: root.padding().frame(width: size.width, height: size.height).background(Color.white).environment(\.colorScheme, .light))

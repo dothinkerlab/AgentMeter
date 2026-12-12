@@ -2,7 +2,88 @@ import Foundation
 import Combine
 import AppKit
 import ServiceManagement
+import SweetCookieKit
 import AgentMeterCore
+
+struct MacGeminiProfile: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+}
+
+struct MacGeminiChromeImporter: Sendable {
+    func profiles() -> [MacGeminiProfile] {
+        let client = BrowserCookieClient()
+        let profiles = client.stores(for: .chrome).map(\.profile)
+        var seen = Set<String>()
+        return profiles.filter { seen.insert($0.id).inserted }
+            .map { MacGeminiProfile(id: $0.id, name: $0.name) }
+            .sorted { $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name }
+    }
+
+    static func defaultProfile(_ profiles: [MacGeminiProfile]) -> MacGeminiProfile? {
+        profiles.first(where: { $0.name == "Default" })
+            ?? profiles.sorted { $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name }.first
+    }
+
+    func cookies(profileID: String, allowInteraction: Bool) throws -> String {
+        let read: () throws -> String = {
+            let client = BrowserCookieClient()
+            let stores = client.stores(for: .chrome)
+                .filter { $0.profile.id == profileID }
+                .sorted { $0.kind == .network && $1.kind != .network }
+            guard !stores.isEmpty else { throw GeminiWebAdapter.FetchError.missingCookie }
+            let query = BrowserCookieQuery(
+                domains: ["gemini.google.com", "google.com"],
+                domainMatch: .exact,
+                includeExpired: false
+            )
+            for store in stores {
+                let records = try client.records(matching: query, in: store)
+                let rawHeader = Self.header(records, path: GeminiWebAdapter.queryPath)
+                if !rawHeader.isEmpty {
+                    return try GeminiWebCookieHeader.normalize(rawHeader)
+                }
+            }
+            throw GeminiWebAdapter.FetchError.missingCookie
+        }
+        do {
+            return try MacBrowserCookieAccess.read(allowInteraction: allowInteraction, read)
+        } catch let failure as GeminiWebAdapter.FetchError {
+            throw failure
+        } catch let error as BrowserCookieError {
+            switch error {
+            case .accessDenied: throw GeminiWebAdapter.FetchError.accessDenied
+            case .notFound: throw GeminiWebAdapter.FetchError.missingCookie
+            case .loadFailed: throw GeminiWebAdapter.FetchError.transport
+            }
+        } catch {
+            throw GeminiWebAdapter.FetchError.accessDenied
+        }
+    }
+
+    static func header(_ records: [BrowserCookieRecord], path: String, now: Date = Date()) -> String {
+        records.enumerated().filter { _, record in
+            let domain = record.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let matchesDomain = record.scope == .hostOnly
+                ? domain == "gemini.google.com"
+                : (domain == "gemini.google.com" || domain == "google.com")
+            let matchesPath = record.path == path || (path.hasPrefix(record.path)
+                && (record.path.hasSuffix("/") || path.dropFirst(record.path.count).first == "/"))
+            return matchesDomain && matchesPath && (record.expires == nil || record.expires! > now)
+                && !record.name.isEmpty && !record.value.isEmpty
+        }.sorted { lhs, rhs in
+            if lhs.element.path.count != rhs.element.path.count {
+                return lhs.element.path.count > rhs.element.path.count
+            }
+            let lhsDomain = lhs.element.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let rhsDomain = rhs.element.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            if lhsDomain != rhsDomain {
+                return lhsDomain == "gemini.google.com"
+            }
+            return lhs.offset < rhs.offset
+        }.map { "\($0.element.name)=\($0.element.value)" }.joined(separator: "; ")
+    }
+}
 
 struct DeviceCodingCollectedValue: Sendable {
     let snapshot: QuotaSnapshot
@@ -118,6 +199,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var deviceCodingSnapshots: [QuotaSnapshot] = []
     @Published private(set) var extendedResults: [QuotaCollector.Result] = []
     @Published private(set) var deviceCodingCloudSyncPendingTools: Set<ToolKind> = []
+    @Published private(set) var geminiUsageSource: GeminiUsageSource
+    @Published private(set) var geminiWebCookieSource: GeminiWebCookieSource
+    @Published private(set) var geminiChromeProfileID: String
+    @Published private(set) var geminiChromeProfiles: [MacGeminiProfile] = []
+    @Published private(set) var geminiHasManualCookie = false
+    @Published private(set) var geminiChecking = false
+    @Published private(set) var geminiErrorMessage: String?
     @Published private(set) var displayOrder: [MacDisplayItemID]
     @Published private(set) var hiddenDisplayItems: Set<MacDisplayItemID>
     @Published var toolDisplayOrder: String {
@@ -187,6 +275,9 @@ final class AppModel: ObservableObject {
         resetNotificationScheduler: FiveHourResetNotificationScheduling = FiveHourResetNotificationScheduler()
     ) {
         self.defaults = defaults
+        self.geminiUsageSource = GeminiPreferences.usageSource(defaults: defaults)
+        self.geminiWebCookieSource = GeminiPreferences.cookieSource(defaults: defaults)
+        self.geminiChromeProfileID = defaults.string(forKey: GeminiPreferences.profileKey) ?? ""
         self.perplexityController = MacPerplexityController(defaults: defaults)
         self.typeSafeController = MacTypeSafeController(defaults: defaults)
         self.antigravityController = MacAntigravityController(
@@ -276,7 +367,7 @@ final class AppModel: ObservableObject {
             async let perplexity: Void = perplexityController.collect()
             async let typesafe: Void = typeSafeController.collect()
             async let cursorTeam: Void = collectCursorTeam()
-            async let extended: Void = collectCurrentExtendedProviders()
+            async let extended: Void = collectCurrentExtendedProviders(force: manualRefresh)
             _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity, namedRefresh)
             return
         }
@@ -295,7 +386,7 @@ final class AppModel: ObservableObject {
         async let perplexity: Void = perplexityController.collect()
         async let typesafe: Void = typeSafeController.collect()
         async let cursorTeam: Void = collectCursorTeam()
-        async let extended: Void = collectCurrentExtendedProviders()
+        async let extended: Void = collectCurrentExtendedProviders(force: manualRefresh)
         results = await legacyResults
         await codexMonitoring
         _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity, namedRefresh)
@@ -470,10 +561,10 @@ final class AppModel: ObservableObject {
         deviceCodingCloudSyncPendingTools = merged.cloudSyncPendingTools
     }
 
-    private func collectCurrentExtendedProviders() async {
+    private func collectCurrentExtendedProviders(force: Bool = false) async {
         for tool in MacExtendedProviderPreferences.tools
         where MacExtendedProviderPreferences.isEnabled(tool, defaults: defaults) {
-            await collectExtendedProvider(tool)
+            await collectExtendedProvider(tool, force: force)
         }
     }
 
@@ -487,11 +578,16 @@ final class AppModel: ObservableObject {
         MacExtendedProviderPreferences.setEnabled(enabled, for: tool, defaults: defaults)
         if enabled {
             await cloudKitDeletionCoordinator.prepareForEnable(tool)
-            await collectExtendedProvider(tool, force: true)
+            await collectExtendedProvider(tool, force: true, allowInteraction: tool == .gemini)
             return true
         }
         extendedRequestGenerations[tool, default: 0] &+= 1
         extendedResults.removeAll { $0.tool == tool }
+        if tool == .gemini {
+            extendedRemoteLastAttempt.removeValue(forKey: .gemini)
+            geminiErrorMessage = nil
+            geminiChecking = false
+        }
         return await cloudKitDeletionCoordinator.disable(tool)
     }
 
@@ -500,26 +596,112 @@ final class AppModel: ObservableObject {
             await collectNow()
             return
         }
-        await collectExtendedProvider(provider.toolKind, force: true)
+        await collectExtendedProvider(provider.toolKind, force: true, allowInteraction: false)
     }
 
-    private func collectExtendedProvider(_ tool: ToolKind, force: Bool = false) async {
+    func loadGeminiSettings() async {
+        let usageSource = geminiUsageSource
+        let cookieSource = geminiWebCookieSource
+        if usageSource == .web && cookieSource == .auto {
+            let discovered = await Task.detached { MacGeminiChromeImporter().profiles() }.value
+            if geminiUsageSource == usageSource && geminiWebCookieSource == cookieSource {
+                geminiChromeProfiles = discovered
+                if geminiChromeProfileID.isEmpty,
+                   let preferred = MacGeminiChromeImporter.defaultProfile(discovered) {
+                    geminiChromeProfileID = preferred.id
+                    defaults.set(preferred.id, forKey: GeminiPreferences.profileKey)
+                }
+            }
+        }
+        do {
+            geminiHasManualCookie = try MacBrowserCookieAccess.read(allowInteraction: false) {
+                try ProviderCredentialStore.read(kind: .geminiWebCookie, allowInteraction: false)?.isEmpty == false
+            }
+        } catch {
+            geminiHasManualCookie = false
+        }
+    }
+
+    func setGeminiUsageSource(_ value: GeminiUsageSource) {
+        guard geminiUsageSource != value else { return }
+        geminiUsageSource = value
+        defaults.set(value.rawValue, forKey: GeminiPreferences.usageSourceKey)
+        invalidateGeminiState()
+    }
+
+    func setGeminiWebCookieSource(_ value: GeminiWebCookieSource) {
+        guard geminiWebCookieSource != value else { return }
+        geminiWebCookieSource = value
+        defaults.set(value.rawValue, forKey: GeminiPreferences.cookieSourceKey)
+        invalidateGeminiState()
+    }
+
+    func setGeminiChromeProfile(_ value: String) {
+        guard geminiChromeProfileID != value else { return }
+        geminiChromeProfileID = value
+        defaults.set(value, forKey: GeminiPreferences.profileKey)
+        invalidateGeminiState()
+    }
+
+    func saveGeminiManualCookie(_ raw: String) throws {
+        let normalized = try GeminiWebCookieHeader.normalize(raw)
+        do {
+            try ProviderCredentialStore.save(normalized, kind: .geminiWebCookie)
+        } catch {
+            throw GeminiWebAdapter.FetchError.accessDenied
+        }
+        geminiHasManualCookie = true
+        invalidateGeminiState()
+    }
+
+    func deleteGeminiManualCookie() throws {
+        do {
+            try ProviderCredentialStore.delete(kind: .geminiWebCookie)
+        } catch {
+            throw GeminiWebAdapter.FetchError.accessDenied
+        }
+        geminiHasManualCookie = false
+        if geminiUsageSource == .web && geminiWebCookieSource == .manual {
+            invalidateGeminiState()
+        }
+    }
+
+    func refreshGemini(allowInteraction: Bool) async {
+        await collectExtendedProvider(.gemini, force: true, allowInteraction: allowInteraction)
+    }
+
+    private func invalidateGeminiState() {
+        extendedRequestGenerations[.gemini, default: 0] &+= 1
+        extendedResults.removeAll { $0.tool == .gemini }
+        extendedRemoteLastAttempt.removeValue(forKey: .gemini)
+        geminiErrorMessage = nil
+        geminiChecking = false
+    }
+
+    private func collectExtendedProvider(_ tool: ToolKind, force: Bool = false, allowInteraction: Bool = false) async {
         guard MacExtendedProviderPreferences.isEnabled(tool, defaults: defaults) else {
             extendedResults.removeAll { $0.tool == tool }
             return
         }
-        if !force, (tool == .copilot || tool == .zed),
+        if !force, (tool == .copilot || tool == .zed || tool == .gemini),
            let last = extendedRemoteLastAttempt[tool], Date().timeIntervalSince(last) < 5 * 60 {
             return
         }
-        if tool == .copilot || tool == .zed { extendedRemoteLastAttempt[tool] = Date() }
+        if tool == .copilot || tool == .zed || tool == .gemini { extendedRemoteLastAttempt[tool] = Date() }
         extendedRequestGenerations[tool, default: 0] &+= 1
         let generation = extendedRequestGenerations[tool]!
+        if tool == .gemini { geminiChecking = true }
+        defer {
+            if tool == .gemini, extendedRequestGenerations[tool] == generation {
+                geminiChecking = false
+            }
+        }
         await cloudKitDeletionCoordinator.prepareForEnable(tool)
 
         do {
-            let snapshot = try await fetchExtendedProvider(tool)
+            let snapshot = try await fetchExtendedProvider(tool, allowInteraction: allowInteraction)
             guard extendedRequestGenerations[tool] == generation else { return }
+            if tool == .gemini { geminiErrorMessage = nil }
             let result: QuotaCollector.Result
             do {
                 try await CloudKitSync().save(snapshot)
@@ -530,14 +712,24 @@ final class AppModel: ObservableObject {
             publishExtendedResult(result)
         } catch {
             guard extendedRequestGenerations[tool] == generation else { return }
+            if tool == .gemini {
+                geminiErrorMessage = Self.geminiErrorMessage(for: error)
+            }
             if Self.extendedProviderUnavailable(error) {
                 publishExtendedResult(.init(tool: tool, outcome: .skipped, snapshot: nil))
                 return
             }
             let reason = Self.extendedStaleReason(error)
-            let existing = (try? await CloudKitSync().fetch(tool: tool)) ?? nil
+            let expectedSource = extendedSource(tool)
+            let cachedInMemory = extendedResults.first(where: { $0.tool == tool })?.snapshot
+            let fallbackInMemory = cachedInMemory.flatMap {
+                ($0.source == expectedSource && (!$0.windows.isEmpty || $0.confidence != .unknown)) ? $0 : nil
+            }
+            let cloudExisting = ((try? await CloudKitSync().fetch(tool: tool)) ?? nil)
+                .flatMap { $0.source == expectedSource ? $0 : nil }
+            let existing = cloudExisting ?? fallbackInMemory
             let degraded = existing?.markedStale(reason: reason)
-                ?? .unknown(tool: tool, source: Self.extendedSource(tool), reason: reason)
+                ?? .unknown(tool: tool, source: expectedSource, reason: reason)
             do {
                 try await CloudKitSync().save(degraded)
                 publishExtendedResult(.init(tool: tool, outcome: .degraded, snapshot: degraded))
@@ -552,7 +744,7 @@ final class AppModel: ObservableObject {
         extendedResults.append(result)
     }
 
-    private func fetchExtendedProvider(_ tool: ToolKind) async throws -> QuotaSnapshot {
+    private func fetchExtendedProvider(_ tool: ToolKind, allowInteraction: Bool) async throws -> QuotaSnapshot {
         switch tool {
         case .copilot:
             guard let token = try ProviderCredentialStore.read(kind: .copilot), !token.isEmpty else {
@@ -566,6 +758,48 @@ final class AppModel: ObservableObject {
         case .zed:
             let adapter = ZedUsageAdapter()
             return try await adapter.fetch(credentials: adapter.resolveCredentials())
+        case .gemini:
+            switch geminiUsageSource {
+            case .cli:
+                let adapter = GeminiCLIAdapter()
+                return try await adapter.fetch(credentials: adapter.resolveCredentials())
+            case .web:
+                let cookie: String
+                switch geminiWebCookieSource {
+                case .manual:
+                    let stored: String?
+                    do {
+                        stored = try MacBrowserCookieAccess.read(allowInteraction: allowInteraction) {
+                            try ProviderCredentialStore.read(kind: .geminiWebCookie, allowInteraction: allowInteraction)
+                        }
+                    } catch {
+                        throw GeminiWebAdapter.FetchError.accessDenied
+                    }
+                    guard let stored, !stored.isEmpty else {
+                        throw GeminiWebAdapter.FetchError.missingCookie
+                    }
+                    geminiHasManualCookie = true
+                    cookie = stored
+                case .auto:
+                    if geminiChromeProfileID.isEmpty {
+                        let discovered = await Task.detached { MacGeminiChromeImporter().profiles() }.value
+                        geminiChromeProfiles = discovered
+                        guard let preferred = MacGeminiChromeImporter.defaultProfile(discovered) else {
+                            throw GeminiWebAdapter.FetchError.missingCookie
+                        }
+                        geminiChromeProfileID = preferred.id
+                        defaults.set(preferred.id, forKey: GeminiPreferences.profileKey)
+                    }
+                    let selectedProfile = geminiChromeProfileID
+                    cookie = try await Task.detached {
+                        try MacGeminiChromeImporter().cookies(
+                            profileID: selectedProfile,
+                            allowInteraction: allowInteraction
+                        )
+                    }.value
+                }
+                return try await GeminiWebAdapter().fetch(cookie: cookie)
+            }
         default:
             throw ExtendedProviderError.unsupported
         }
@@ -577,7 +811,9 @@ final class AppModel: ObservableObject {
         switch error {
         case WindsurfLocalAdapter.FetchError.notFound,
              JetBrainsAILocalAdapter.FetchError.notFound,
-             ZedUsageAdapter.FetchError.notFound:
+             ZedUsageAdapter.FetchError.notFound,
+             GeminiCLIAdapter.FetchError.notFound,
+             GeminiWebAdapter.FetchError.missingCookie:
             true
         default: false
         }
@@ -587,6 +823,9 @@ final class AppModel: ObservableObject {
         switch error {
         case is CopilotUsageAdapter.FetchError: CopilotUsageAdapter.staleReason(for: error)
         case is ZedUsageAdapter.FetchError: ZedUsageAdapter.staleReason(for: error)
+        case is GeminiCLIAdapter.FetchError: GeminiCLIAdapter.staleReason(for: error)
+        case is GeminiWebAdapter.FetchError: GeminiWebAdapter.staleReason(for: error)
+        case let failure as ProviderRequestFailure: failure.reason
         case WindsurfLocalAdapter.FetchError.database: .credentialReadFailed
         case WindsurfLocalAdapter.FetchError.decode: .responseChanged
         case JetBrainsAILocalAdapter.FetchError.unreadable: .credentialReadFailed
@@ -595,13 +834,55 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private static func extendedSource(_ tool: ToolKind) -> String {
+    private func extendedSource(_ tool: ToolKind) -> String {
         switch tool {
         case .copilot: CopilotUsageAdapter.source
         case .windsurf: WindsurfLocalAdapter.source
         case .jetBrainsAI: JetBrainsAILocalAdapter.source
         case .zed: ZedUsageAdapter.source
+        case .gemini: geminiUsageSource == .web ? GeminiWebAdapter.source : GeminiCLIAdapter.source
         default: "unsupported"
+        }
+    }
+
+    private static func geminiErrorMessage(for error: Error) -> String {
+        switch error {
+        case GeminiWebAdapter.FetchError.missingCookie:
+            return L10n.string("未找到 Gemini 登录会话，请在所选 Chrome 配置中登录 gemini.google.com/usage，或切换为手动 Cookie。")
+        case GeminiWebAdapter.FetchError.accessDenied:
+            return L10n.string("无法读取 Chrome 或钥匙串中的 Gemini 凭据，请允许钥匙串访问后重试。")
+        case GeminiWebAdapter.FetchError.invalidCookie:
+            return L10n.string("Cookie 格式无效，请复制完整的 Cookie header，且不要包含换行。")
+        case GeminiWebAdapter.FetchError.authExpired:
+            return L10n.string("Gemini 网页会话已过期，请在 Chrome 重新登录 gemini.google.com/usage 或更新手动 Cookie。")
+        case GeminiWebAdapter.FetchError.noUsageWindows:
+            return L10n.string("当前 Google 账号未返回 Gemini 用量窗口。请确认账号已登录且支持用量查看。")
+        case GeminiWebAdapter.FetchError.transport:
+            return L10n.string("暂时无法连接 Gemini 网页，请检查网络后重试。")
+        case GeminiWebAdapter.FetchError.httpStatus(let code):
+            return L10n.format("Gemini 网页返回 HTTP %d，请稍后重试。", code)
+        case GeminiWebAdapter.FetchError.decode:
+            return L10n.string("Gemini 网页响应格式已变化，暂时无法解析。")
+        case GeminiCLIAdapter.FetchError.notFound:
+            return L10n.string("未找到 ~/.gemini/oauth_creds.json，请先在终端运行 gemini 登录。")
+        case GeminiCLIAdapter.FetchError.unsupportedAuthType(let type):
+            return L10n.format("当前 Gemini CLI 认证模式为 %@，仅支持 Google OAuth 登录。", type)
+        case GeminiCLIAdapter.FetchError.credentialReadFailed:
+            return L10n.string("无法读取 ~/.gemini/oauth_creds.json。")
+        case GeminiCLIAdapter.FetchError.tokenExpired, GeminiCLIAdapter.FetchError.unauthorized:
+            return L10n.string("Gemini CLI 登录令牌已失效，请在终端运行 gemini 刷新登录后重试。")
+        case GeminiCLIAdapter.FetchError.transport:
+            return L10n.string("暂时无法连接 Cloud Code Assist，请检查网络后重试。")
+        case GeminiCLIAdapter.FetchError.httpStatus(let code):
+            return L10n.format("Cloud Code Assist 返回 HTTP %d，请稍后重试。", code)
+        case GeminiCLIAdapter.FetchError.decode:
+            return L10n.string("Gemini CLI 额度响应格式已变化，暂时无法解析。")
+        case let failure as ProviderRequestFailure:
+            return failure.isRateLimited
+                ? L10n.string("Gemini 请求过于频繁，请稍后重试。")
+                : L10n.string("Gemini 服务暂时不可用，请稍后重试。")
+        default:
+            return L10n.string("Gemini 额度刷新失败，请稍后重试。")
         }
     }
 
@@ -866,6 +1147,7 @@ final class AppModel: ObservableObject {
         guard provider.collectionMode == .macAutomatic else { return .unconfigured }
         if MacExtendedProviderPreferences.tools.contains(provider.toolKind) {
             guard MacExtendedProviderPreferences.isEnabled(provider.toolKind, defaults: defaults) else { return .disabled }
+            if provider == .gemini && geminiChecking { return .checking }
             guard let result = extendedResults.first(where: { $0.tool == provider.toolKind }) else {
                 return isCollecting ? .checking : .unconfigured
             }
@@ -1289,6 +1571,7 @@ final class AppModel: ObservableObject {
         case .jetBrainsAI: return "JetBrains AI"
         case .zed: return "Zed"
         case .antigravity: return "Antigravity"
+        case .gemini: return "Gemini"
         }
     }
 }

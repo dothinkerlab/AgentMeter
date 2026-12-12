@@ -24,9 +24,10 @@ func formatSnapshot(_ s: QuotaSnapshot) -> String {
             resetStr = "reset unknown"
         }
         let bar = progressBar(remaining: w.remainingPercent)
+        let label = w.modelBucket?.label ?? w.antigravityBucket?.label ?? w.kind.rawValue
         lines.append(String(
-            format: "  %-15@ %@ %5.1f%% left   %@",
-            w.kind.rawValue as NSString, bar as NSString, w.remainingPercent, resetStr as NSString
+            format: "  %-22@ %@ %5.1f%% left   %@",
+            label as NSString, bar as NSString, w.remainingPercent, resetStr as NSString
         ))
     }
     if let t = s.tightestWindow {
@@ -58,7 +59,7 @@ func selectedTool(from arguments: [String] = CommandLine.arguments) -> ToolKind?
 }
 
 func usageAndExit() -> Never {
-    FileHandle.standardError.write(Data("Usage: agentmeter-probe [--tool claudeCode|codex|cursor]\n".utf8))
+    FileHandle.standardError.write(Data("Usage: agentmeter-probe [--tool claudeCode|codex|cursor|gemini]\n".utf8))
     exit(64)
 }
 
@@ -81,7 +82,7 @@ func fetchSnapshot(tool: ToolKind, credentials: KeychainReader.Credentials) asyn
             fallbackPlan: credentials.subscriptionType
         )
     case .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent, .openCode, .deepSeek, .openRouter, .grok,
-         .copilot, .windsurf, .jetBrainsAI, .zed, .antigravity:
+         .copilot, .windsurf, .jetBrainsAI, .zed, .antigravity, .gemini:
         throw ProbeError.unsupportedTool(tool.rawValue)
     }
 }
@@ -120,6 +121,18 @@ func describeFetchError(_ error: Error) -> String {
         case .transport(let msg): return "网络失败: \(msg)"
         case .decode(let msg): return "响应解析失败(字段可能变了): \(msg)"
         }
+    case let e as GeminiCLIAdapter.FetchError:
+        switch e {
+        case .notFound: return "未找到 ~/.gemini/oauth_creds.json —— 请先在终端运行 gemini 登录"
+        case .unsupportedAuthType(let type): return "当前 Gemini CLI 认证模式为 \(type)，仅支持 Google OAuth 登录"
+        case .credentialReadFailed: return "无法读取 ~/.gemini/oauth_creds.json"
+        case .tokenExpired, .unauthorized: return "Gemini CLI 登录令牌已过期或失效，请在终端运行 gemini 刷新登录"
+        case .httpStatus(let code): return "Cloud Code Assist 返回 HTTP \(code)"
+        case .transport: return "请求 Cloud Code Assist 失败（网络或重定向被拒绝）"
+        case .decode: return "额度响应解析失败（字段可能已变化）"
+        }
+    case let e as ProviderRequestFailure:
+        return "请求受限或暂不可用（HTTP \(e.httpStatus)，\(e.reason.rawValue)）"
     default:
         return "\(error)"
     }
@@ -129,6 +142,34 @@ func describeFetchError(_ error: Error) -> String {
 
 guard let tool = selectedTool() else {
     usageAndExit()
+}
+
+if tool == .gemini {
+    let adapter = GeminiCLIAdapter()
+    let creds: GeminiCLIAdapter.Credentials
+    do {
+        creds = try adapter.resolveCredentials()
+    } catch {
+        FileHandle.standardError.write(Data("✗ \(describeFetchError(error))\n".utf8))
+        exit(1)
+    }
+
+    if let exp = creds.expiresAt {
+        let expired = exp <= Date()
+        let mark = expired ? "⚠️ 已过期" : "有效"
+        print("Token: \(mark), expiresAt \(exp)")
+    }
+
+    do {
+        let snapshot = try await adapter.fetch(credentials: creds)
+        print("\n========== QuotaSnapshot ==========")
+        print(formatSnapshot(snapshot))
+        print("===================================")
+    } catch {
+        FileHandle.standardError.write(Data("✗ \(describeFetchError(error))\n".utf8))
+        exit(2)
+    }
+    exit(0)
 }
 
 let creds: KeychainReader.Credentials

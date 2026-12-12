@@ -129,6 +129,8 @@ public enum KeychainReader {
             return ZedUsageAdapter.source
         case .antigravity:
             return "antigravity_cli_usage"
+        case .gemini:
+            return GeminiCLIAdapter.source
         }
     }
 
@@ -136,7 +138,7 @@ public enum KeychainReader {
         if tool == .cursor { return try readCursorState().credentials }
         switch tool {
         case .kimiCode, .glmCoding, .miniMax, .deepSeek, .openRouter, .grok,
-             .copilot, .windsurf, .jetBrainsAI, .zed:
+             .copilot, .windsurf, .jetBrainsAI, .zed, .gemini:
             throw ReadError.notFound(serviceName(for: tool))
         default:
             break
@@ -187,7 +189,7 @@ public enum KeychainReader {
                 return nil
             case .openRouter:
                 return nil
-            case .grok, .copilot, .windsurf, .jetBrainsAI, .zed, .antigravity:
+            case .grok, .copilot, .windsurf, .jetBrainsAI, .zed, .antigravity, .gemini:
                 return nil
             }
         }

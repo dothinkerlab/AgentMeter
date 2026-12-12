@@ -6,7 +6,7 @@ struct PlanProviderTests {
     @Test func catalogOrderAndMappingsAreStable() {
         #expect(PlanProviderKind.allCases == [
             .chatGPT, .claude, .cursor, .kimiCode, .glmCoding, .miniMax, .arkCoding, .arkAgent,
-            .copilot, .windsurf, .jetBrainsAI, .zed,
+            .copilot, .windsurf, .jetBrainsAI, .zed, .gemini,
         ])
         #expect(PlanProviderKind.chatGPT.toolKind == .codex)
         #expect(PlanProviderKind.claude.toolKind == .claudeCode)
@@ -18,6 +18,9 @@ struct PlanProviderTests {
         #expect(PlanProviderKind.glmCoding.collectionMode == .deviceConfigured)
         #expect(PlanProviderKind.copilot.manualProvider == .copilot)
         #expect(PlanProviderKind.windsurf.collectionMode == .macAutomatic)
+        #expect(PlanProviderKind.gemini.toolKind == .gemini)
+        #expect(PlanProviderKind.gemini.collectionMode == .macAutomatic)
+        #expect(PlanProviderKind.gemini.manualProvider == nil)
     }
 
     @Test func mainVisibilityDefaultsOnAndPersistsIndependently() throws {
@@ -42,4 +45,5 @@ struct PlanProviderTests {
         MainToolVisibilityPreferences.setVisible(false, for: .kimiCode, defaults: defaults)
         #expect(MainToolVisibilityPreferences.isVisible(.kimiCode, defaults: defaults))
     }
+
 }

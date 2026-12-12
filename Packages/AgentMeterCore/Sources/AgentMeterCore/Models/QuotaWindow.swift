@@ -25,14 +25,35 @@ public struct QuotaWindow: Codable, Sendable, Equatable {
         }
     }
 
+    /// Model-scoped quota metadata for providers like Gemini CLI that expose
+    /// separate remaining percentages and reset times per model.
+    public struct ModelBucket: Codable, Sendable, Equatable {
+        public let id: String
+        public let label: String
+        public let group: String?
+
+        public init(id: String, label: String, group: String? = nil) {
+            self.id = id
+            self.label = label
+            self.group = group
+        }
+    }
+
     public let antigravityBucket: AntigravityBucket?
+    public let modelBucket: ModelBucket?
 
     public init(usedPercent: Double, resetsAt: Date?, kind: WindowKind,
-                antigravityBucket: AntigravityBucket? = nil) {
+                antigravityBucket: AntigravityBucket? = nil,
+                modelBucket: ModelBucket? = nil) {
         self.usedPercent = max(0, min(100, usedPercent))
         self.resetsAt = resetsAt
         self.kind = kind
         self.antigravityBucket = antigravityBucket
+        self.modelBucket = modelBucket
+    }
+
+    public var displayIdentifier: String {
+        modelBucket?.id ?? antigravityBucket?.id ?? kind.rawValue
     }
 
     /// 剩余百分比,0–100。UI 展示用。

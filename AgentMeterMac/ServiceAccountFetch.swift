@@ -39,12 +39,15 @@ extension ServiceAccounts {
         case "cursor": snapshot = try await CursorPlanAdapter().fetch(accessToken: key)
         case "copilot": snapshot = try await CopilotUsageAdapter().fetch(token: key)
         case "zed": snapshot = try await ZedUsageAdapter().fetch(credentials: .init(userID: extra, accessToken: key, serverURL: URL(string: "https://zed.dev")!))
-        case "jetBrainsAI", "windsurf", "antigravity":
+        case "jetBrainsAI", "windsurf", "antigravity", "gemini":
             guard extra.hasPrefix("/") else { throw Failure.invalid }
             let home = URL(fileURLWithPath: extra, isDirectory: true)
             switch provider {
             case "jetBrainsAI": snapshot = try JetBrainsAILocalAdapter().fetch(home: home)
             case "windsurf": snapshot = try WindsurfLocalAdapter().fetch(home: home)
+            case "gemini":
+                let adapter = GeminiCLIAdapter()
+                snapshot = try await adapter.fetch(credentials: adapter.resolveCredentials(home: home))
             default:
                 // The chosen profile provides data only. Run the installed CLI, never an executable from that profile.
                 let installed = MacAntigravityCLI()
