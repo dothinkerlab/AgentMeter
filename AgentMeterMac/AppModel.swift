@@ -254,6 +254,8 @@ final class AppModel: ObservableObject {
     let codexResumeCoordinator: CodexResumeCoordinator
     let antigravityResumeCoordinator: AntigravityResumeCoordinator
     private var antigravityResumeObservation: AnyCancellable?
+    let antigravityAppResumeCoordinator: AntigravityAppResumeCoordinator
+    private var antigravityAppResumeObservation: AnyCancellable?
     private let defaults: UserDefaults
     private let resetNotificationScheduler: FiveHourResetNotificationScheduling
     private let cloudKitDeletionCoordinator: MacPendingCloudKitDeletionCoordinator
@@ -276,7 +278,8 @@ final class AppModel: ObservableObject {
         defaults: UserDefaults = .standard,
         resetNotificationScheduler: FiveHourResetNotificationScheduling = FiveHourResetNotificationScheduler(),
         antigravityController: MacAntigravityController? = nil,
-        antigravityResumeCoordinator: AntigravityResumeCoordinator? = nil
+        antigravityResumeCoordinator: AntigravityResumeCoordinator? = nil,
+        antigravityAppResumeCoordinator: AntigravityAppResumeCoordinator? = nil
     ) {
         self.defaults = defaults
         self.geminiUsageSource = GeminiPreferences.usageSource(defaults: defaults)
@@ -290,6 +293,7 @@ final class AppModel: ObservableObject {
         self.arkPlanController = MacArkPlanController(defaults: defaults)
         self.codexResumeCoordinator = CodexResumeCoordinator(defaults: defaults)
         self.antigravityResumeCoordinator = antigravityResumeCoordinator ?? AntigravityResumeCoordinator(defaults: defaults)
+        self.antigravityAppResumeCoordinator = antigravityAppResumeCoordinator ?? AntigravityAppResumeCoordinator(defaults: defaults)
         self.resetNotificationScheduler = resetNotificationScheduler
         self.cloudKitDeletionCoordinator = MacPendingCloudKitDeletionCoordinator(defaults: defaults)
         let legacyOrder = defaults.string(forKey: Self.toolDisplayOrderKey) ?? ""
@@ -329,6 +333,9 @@ final class AppModel: ObservableObject {
         antigravityResumeObservation = self.antigravityResumeCoordinator.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        antigravityAppResumeObservation = self.antigravityAppResumeCoordinator.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
 
     /// 由 AppDelegate 在启动完成时调一次:订阅唤醒 + 开启定时采集循环。
@@ -337,6 +344,7 @@ final class AppModel: ObservableObject {
         started = true
         codexResumeCoordinator.start()
         antigravityResumeCoordinator.start()
+        antigravityAppResumeCoordinator.start()
         Task { [weak self] in
             await self?.resumePendingCloudKitDeletions()
         }
@@ -346,6 +354,7 @@ final class AppModel: ObservableObject {
             Task {
                 await self?.codexResumeCoordinator.recheck()
                 await self?.antigravityResumeCoordinator.recheck()
+                await self?.antigravityAppResumeCoordinator.recheck()
                 await self?.collectNow()
             }
         }
@@ -384,6 +393,7 @@ final class AppModel: ObservableObject {
         isCollecting = true
         async let codexMonitoring: Void = codexResumeCoordinator.poll()
         async let antigravityMonitoring: Void = antigravityResumeCoordinator.poll()
+        async let antigravityAppMonitoring: Void = antigravityAppResumeCoordinator.poll()
         async let legacyResults = collector.collectAll(tools: Self.legacyTools)
         async let coding: Void = collectCurrentDeviceCodingProviders()
         // 本地旁路与 Claude/Codex、设备 Coding providers 互不依赖，首轮同时启动。
@@ -401,6 +411,7 @@ final class AppModel: ObservableObject {
         results = await legacyResults
         await codexMonitoring
         await antigravityMonitoring
+        await antigravityAppMonitoring
         _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity, namedRefresh)
         lastCollectedAt = Date()
         isCollecting = false

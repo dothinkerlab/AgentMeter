@@ -160,6 +160,7 @@ private struct MacAntigravitySettingsView: View {
                     .foregroundStyle(.secondary)
             }
             AntigravityResumeMonitorView(coordinator: model.antigravityResumeCoordinator)
+            AntigravityAppBridgeView(coordinator: model.antigravityAppResumeCoordinator)
             if let sync = controller.cloudSync {
                 AntigravityCloudStatus(sync: sync)
             }
