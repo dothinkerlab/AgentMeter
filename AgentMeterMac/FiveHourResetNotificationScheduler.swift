@@ -63,15 +63,26 @@ struct FiveHourResetNotificationScheduler: FiveHourResetNotificationScheduling {
         guard interval > 0 else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = L10n.format("%@ 5 小时额度已重置", displayName(for: candidate.tool))
+        if let groupName = candidate.groupName, !groupName.isEmpty {
+            content.title = L10n.format("%@（%@）5 小时额度已重置", displayName(for: candidate.tool), groupName)
+        } else {
+            content.title = L10n.format("%@ 5 小时额度已重置", displayName(for: candidate.tool))
+        }
         content.body = L10n.string("现在可以继续使用 5 小时窗口。")
         content.sound = .default
-        content.userInfo = [
+        var userInfo: [String: Any] = [
             "tool": candidate.tool.rawValue,
             "windowKind": WindowKind.fiveHour.rawValue,
             "resetsAt": candidate.resetsAt.timeIntervalSince1970,
             "snapshotUpdatedAt": candidate.snapshotUpdatedAt.timeIntervalSince1970
         ]
+        if candidate.tool == .antigravity {
+            userInfo["antigravityReset"] = true
+        }
+        if let bucketID = candidate.bucketID, !bucketID.isEmpty {
+            userInfo["bucketID"] = bucketID
+        }
+        content.userInfo = userInfo
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, interval), repeats: false)
         let request = UNNotificationRequest(

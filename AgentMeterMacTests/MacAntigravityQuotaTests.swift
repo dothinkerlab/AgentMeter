@@ -56,6 +56,42 @@ final class MacAntigravityQuotaTests: XCTestCase {
         )
     }
 
+    func testDecodesGroupDescriptionAndConvertsToResumeQuota() throws {
+        let payload = Data("""
+        {
+            "status": "SUCCESS", "num_turns": 0,
+            "command": {"name": "usage", "data": {"groups": [
+                {
+                    "name": "Gemini Models",
+                    "description": "Models within this group: Gemini 4 Neon, Gemini 4 Carbon",
+                    "buckets": [
+                        {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.95, "reset_time": "2026-12-16T15:36:00Z"}
+                    ]
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "buckets": [
+                        {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 1.0}
+                    ]
+                }
+            ]}}
+        }
+        """.utf8)
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let quota = try MacAntigravityQuota.parse(payload, now: now)
+        XCTAssertEqual(quota.groups[0].description, "Models within this group: Gemini 4 Neon, Gemini 4 Carbon")
+        XCTAssertNil(quota.groups[1].description)
+
+        let resumeQuota = quota.resumeQuota
+        XCTAssertEqual(resumeQuota.observedAt, now)
+        XCTAssertEqual(resumeQuota.groups.count, 2)
+        XCTAssertEqual(resumeQuota.groups[0].description, quota.groups[0].description)
+        XCTAssertNil(resumeQuota.groups[1].description)
+        XCTAssertEqual(resumeQuota.groups[0].buckets.first?.id, "gemini-5h")
+        XCTAssertEqual(resumeQuota.groups[0].buckets.first?.remainingFraction, 0.95)
+    }
+
     func testCloudMappingUsesTheSameQuotaFactsAsTheMacReport() throws {
         let report = try MacAntigravityQuota.parse(Self.report, now: Date(timeIntervalSince1970: 42))
         let record = try RecordMapping.makeRecord(from: report.snapshot)

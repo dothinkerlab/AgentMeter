@@ -154,6 +154,138 @@ struct FiveHourResetAlertTests {
         #expect(recovered.identifiersToCancel == [candidate.identifier])
     }
 
+    @Test func antigravityLowFiveHourWithRemainingWeeklyCreatesScopedCandidate() {
+        let resetsAt = now.addingTimeInterval(3600)
+        let snapshot = snapshot(
+            confidence: .fresh,
+            windows: [
+                QuotaWindow(
+                    usedPercent: 95,
+                    resetsAt: resetsAt,
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "Five Hour Limit Remaining")
+                ),
+                QuotaWindow(
+                    usedPercent: 33,
+                    resetsAt: now.addingTimeInterval(86_400),
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-weekly", group: "Gemini Models", label: "Weekly Limit Remaining")
+                )
+            ],
+            tool: .antigravity
+        )
+
+        let results = FiveHourResetAlertPlanner.candidates(from: snapshot, now: now)
+        #expect(results.count == 1)
+        #expect(results[0].tool == .antigravity)
+        #expect(results[0].bucketID == "gemini-5h")
+        #expect(results[0].groupName == "Gemini")
+        #expect(results[0].resetsAt == resetsAt)
+        #expect(results[0].identifier == FiveHourResetAlertCandidate.identifier(
+            tool: .antigravity,
+            bucketID: "gemini-5h",
+            resetsAt: resetsAt
+        ))
+    }
+
+    @Test func antigravityMultipleGroupsEmitDistinctCandidates() {
+        let resetsAt = now.addingTimeInterval(3600)
+        let snapshot = snapshot(
+            confidence: .fresh,
+            windows: [
+                QuotaWindow(
+                    usedPercent: 96,
+                    resetsAt: resetsAt,
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "5-hour")
+                ),
+                QuotaWindow(
+                    usedPercent: 98,
+                    resetsAt: resetsAt,
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "3p-5h", group: "Claude and GPT models", label: "5-hour")
+                )
+            ],
+            tool: .antigravity
+        )
+
+        let results = FiveHourResetAlertPlanner.candidates(from: snapshot, now: now)
+        #expect(results.count == 2)
+        #expect(Set(results.map(\.identifier)).count == 2)
+        #expect(results.map(\.groupName) == ["Gemini", "Claude/GPT"])
+    }
+
+    @Test func antigravityWeeklyExhaustedLaterSuppressesFiveHourAlert() {
+        let fiveHourReset = now.addingTimeInterval(3600)
+        let weeklyReset = now.addingTimeInterval(86_400)
+        let snapshot = snapshot(
+            confidence: .fresh,
+            windows: [
+                QuotaWindow(
+                    usedPercent: 100,
+                    resetsAt: fiveHourReset,
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "5-hour")
+                ),
+                QuotaWindow(
+                    usedPercent: 100,
+                    resetsAt: weeklyReset,
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-weekly", group: "Gemini Models", label: "Weekly")
+                )
+            ],
+            tool: .antigravity
+        )
+
+        #expect(FiveHourResetAlertPlanner.candidates(from: snapshot, now: now).isEmpty)
+    }
+
+    @Test func antigravityWeeklyExhaustedResettingEarlierAllowsFiveHourAlert() {
+        let fiveHourReset = now.addingTimeInterval(7200)
+        let weeklyReset = now.addingTimeInterval(3600)
+        let snapshot = snapshot(
+            confidence: .fresh,
+            windows: [
+                QuotaWindow(
+                    usedPercent: 100,
+                    resetsAt: fiveHourReset,
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "5-hour")
+                ),
+                QuotaWindow(
+                    usedPercent: 100,
+                    resetsAt: weeklyReset,
+                    kind: .antigravityBucket,
+                    antigravityBucket: .init(id: "gemini-weekly", group: "Gemini Models", label: "Weekly")
+                )
+            ],
+            tool: .antigravity
+        )
+
+        let results = FiveHourResetAlertPlanner.candidates(from: snapshot, now: now)
+        #expect(results.count == 1)
+        #expect(results[0].bucketID == "gemini-5h")
+    }
+
+    @Test func antigravityStaleOrUnknownSnapshotEmitsNoCandidates() {
+        let resetsAt = now.addingTimeInterval(3600)
+        for confidence in [DataConfidence.stale, .unknown] {
+            let snapshot = snapshot(
+                confidence: confidence,
+                windows: [
+                    QuotaWindow(
+                        usedPercent: 100,
+                        resetsAt: resetsAt,
+                        kind: .antigravityBucket,
+                        antigravityBucket: .init(id: "gemini-5h", group: "Gemini Models", label: "5-hour")
+                    )
+                ],
+                tool: .antigravity
+            )
+            #expect(FiveHourResetAlertPlanner.candidates(from: snapshot, now: now).isEmpty)
+        }
+    }
+
     private func snapshot(
         confidence: DataConfidence,
         windows: [QuotaWindow],

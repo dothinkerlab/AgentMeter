@@ -103,7 +103,7 @@ struct MacSettingsView: View {
                 MacAutomaticProviderDetail(provider: provider, model: model)
             }
         case .antigravity:
-            MacAntigravitySettingsView(controller: model.antigravityController)
+            MacAntigravitySettingsView(model: model, controller: model.antigravityController)
         case let .manual(provider):
             if provider == .typesafe {
                 MacTypeSafeSettingsView(controller: model.typeSafeController)
@@ -135,6 +135,7 @@ struct MacSettingsView: View {
 }
 
 private struct MacAntigravitySettingsView: View {
+    @ObservedObject var model: AppModel
     @ObservedObject var controller: MacAntigravityController
 
     var body: some View {
@@ -144,7 +145,7 @@ private struct MacAntigravitySettingsView: View {
                                      state: controller.state)
                 Toggle(L10n.string("监控 Antigravity 额度"), isOn: Binding(get: { controller.enabled }, set: { enabled in
                     controller.setEnabled(enabled)
-                    if enabled { Task { await controller.collect(force: true) } }
+                    if enabled { Task { await model.refreshAntigravity(force: true) } }
                 }))
             }
             Section(L10n.string("数据来源")) {
@@ -152,6 +153,13 @@ private struct MacAntigravitySettingsView: View {
                 Link(L10n.string("安装 Antigravity CLI"), destination: URL(string: "https://antigravity.google/docs/cli/tutorial/")!)
                 Link(L10n.string("从 Gemini CLI 迁移"), destination: URL(string: "https://github.com/google-gemini/gemini-cli/discussions/27274")!)
             }
+            Section(L10n.string("额度恢复提醒（桌面版 App 与 CLI）")) {
+                Toggle(L10n.string("5 小时重置提醒"), isOn: $model.fiveHourResetNotificationsEnabled)
+                Text(L10n.string("开启后，当 Antigravity 任一模型组的 5 小时额度低于 10% 且周额度未耗尽时，在重置时间发送系统通知。桌面版 App 收到提醒后可手动继续原对话。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            AntigravityResumeMonitorView(coordinator: model.antigravityResumeCoordinator)
             if let sync = controller.cloudSync {
                 AntigravityCloudStatus(sync: sync)
             }
@@ -162,7 +170,7 @@ private struct MacAntigravitySettingsView: View {
             }
             Section {
                 Button {
-                    Task { await controller.collect(force: true) }
+                    Task { await model.refreshAntigravity(force: true) }
                 } label: {
                     Label(L10n.string("重新检测"), systemImage: "arrow.clockwise")
                 }

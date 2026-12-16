@@ -144,9 +144,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        let isResume = response.notification.request.content.userInfo["codexResume"] as? Bool == true
+        let userInfo = response.notification.request.content.userInfo
+        let isCodexResume = userInfo["codexResume"] as? Bool == true
+        let isAntigravity = userInfo["antigravityResume"] as? Bool == true
+            || userInfo["antigravityReset"] as? Bool == true
         Task { @MainActor in
-            if isResume {
+            if isCodexResume {
                 let host = NSHostingController(rootView: MacSettingsView(model: self.model, initialSelection: .automatic(.chatGPT)))
                 if let window = self.screenshotSettingsWindow {
                     window.contentViewController = host
@@ -155,6 +158,22 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
                     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 680),
                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
                     window.title = L10n.string("Codex 自动恢复")
+                    window.contentViewController = host
+                    window.isReleasedWhenClosed = false
+                    window.center()
+                    self.screenshotSettingsWindow = window
+                    window.makeKeyAndOrderFront(nil)
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            } else if isAntigravity {
+                let host = NSHostingController(rootView: MacSettingsView(model: self.model, initialSelection: .antigravity))
+                if let window = self.screenshotSettingsWindow {
+                    window.contentViewController = host
+                    window.makeKeyAndOrderFront(nil)
+                } else {
+                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 680),
+                        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+                    window.title = "Antigravity"
                     window.contentViewController = host
                     window.isReleasedWhenClosed = false
                     window.center()

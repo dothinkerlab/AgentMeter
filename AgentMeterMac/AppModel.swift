@@ -252,6 +252,8 @@ final class AppModel: ObservableObject {
 
     private let collector: QuotaCollector
     let codexResumeCoordinator: CodexResumeCoordinator
+    let antigravityResumeCoordinator: AntigravityResumeCoordinator
+    private var antigravityResumeObservation: AnyCancellable?
     private let defaults: UserDefaults
     private let resetNotificationScheduler: FiveHourResetNotificationScheduling
     private let cloudKitDeletionCoordinator: MacPendingCloudKitDeletionCoordinator
@@ -273,7 +275,8 @@ final class AppModel: ObservableObject {
     init(
         defaults: UserDefaults = .standard,
         resetNotificationScheduler: FiveHourResetNotificationScheduling = FiveHourResetNotificationScheduler(),
-        antigravityController: MacAntigravityController? = nil
+        antigravityController: MacAntigravityController? = nil,
+        antigravityResumeCoordinator: AntigravityResumeCoordinator? = nil
     ) {
         self.defaults = defaults
         self.geminiUsageSource = GeminiPreferences.usageSource(defaults: defaults)
@@ -286,6 +289,7 @@ final class AppModel: ObservableObject {
         )
         self.arkPlanController = MacArkPlanController(defaults: defaults)
         self.codexResumeCoordinator = CodexResumeCoordinator(defaults: defaults)
+        self.antigravityResumeCoordinator = antigravityResumeCoordinator ?? AntigravityResumeCoordinator(defaults: defaults)
         self.resetNotificationScheduler = resetNotificationScheduler
         self.cloudKitDeletionCoordinator = MacPendingCloudKitDeletionCoordinator(defaults: defaults)
         let legacyOrder = defaults.string(forKey: Self.toolDisplayOrderKey) ?? ""
@@ -322,6 +326,9 @@ final class AppModel: ObservableObject {
         antigravityObservation = self.antigravityController.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        antigravityResumeObservation = self.antigravityResumeCoordinator.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
 
     /// 由 AppDelegate 在启动完成时调一次:订阅唤醒 + 开启定时采集循环。
@@ -329,6 +336,7 @@ final class AppModel: ObservableObject {
         guard !started else { return }
         started = true
         codexResumeCoordinator.start()
+        antigravityResumeCoordinator.start()
         Task { [weak self] in
             await self?.resumePendingCloudKitDeletions()
         }
@@ -337,6 +345,7 @@ final class AppModel: ObservableObject {
         ) { [weak self] _ in
             Task {
                 await self?.codexResumeCoordinator.recheck()
+                await self?.antigravityResumeCoordinator.recheck()
                 await self?.collectNow()
             }
         }
@@ -374,6 +383,7 @@ final class AppModel: ObservableObject {
         }
         isCollecting = true
         async let codexMonitoring: Void = codexResumeCoordinator.poll()
+        async let antigravityMonitoring: Void = antigravityResumeCoordinator.poll()
         async let legacyResults = collector.collectAll(tools: Self.legacyTools)
         async let coding: Void = collectCurrentDeviceCodingProviders()
         // 本地旁路与 Claude/Codex、设备 Coding providers 互不依赖，首轮同时启动。
@@ -390,6 +400,7 @@ final class AppModel: ObservableObject {
         async let extended: Void = collectCurrentExtendedProviders(force: manualRefresh)
         results = await legacyResults
         await codexMonitoring
+        await antigravityMonitoring
         _ = await (coding, deepSeek, openRouter, grok, kimiAPI, openAIAPI, anthropicAPI, ark, perplexity, typesafe, cursorTeam, extended, antigravity, namedRefresh)
         lastCollectedAt = Date()
         isCollecting = false
@@ -1589,6 +1600,13 @@ final class AppModel: ObservableObject {
             return geminiMatch
         }
         return snapshot.windows.first(where: isFiveHour)
+    }
+
+    func refreshAntigravity(force: Bool = true) async {
+        await antigravityController.collect(force: force)
+        if fiveHourResetNotificationsEnabled {
+            await resetNotificationScheduler.scheduleResetAlerts(for: snapshots)
+        }
     }
 
     private func handleFiveHourResetNotificationSettingChange(_ enabled: Bool) async {

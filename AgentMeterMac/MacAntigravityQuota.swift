@@ -6,7 +6,14 @@ import Foundation
 struct MacAntigravityQuota: Equatable, Sendable {
     struct Group: Equatable, Sendable {
         let name: String
+        let description: String?
         let buckets: [Bucket]
+
+        init(name: String, description: String? = nil, buckets: [Bucket]) {
+            self.name = name
+            self.description = description
+            self.buckets = buckets
+        }
     }
 
     struct Bucket: Identifiable, Equatable, Sendable {
@@ -43,6 +50,27 @@ struct MacAntigravityQuota: Equatable, Sendable {
         }
         return QuotaSnapshot(tool: .antigravity, plan: nil, windows: windows, confidence: .fresh,
                              collectedBy: .mac, source: Self.source, updatedAt: updatedAt)
+    }
+
+    var resumeQuota: AntigravityResumeQuota {
+        AntigravityResumeQuota(
+            observedAt: updatedAt,
+            groups: groups.map { group in
+                AntigravityResumeQuota.Group(
+                    name: group.name,
+                    description: group.description,
+                    buckets: group.buckets.map { bucket in
+                        AntigravityResumeQuota.Bucket(
+                            id: bucket.id,
+                            name: bucket.name,
+                            window: bucket.window,
+                            remainingFraction: bucket.remainingFraction,
+                            resetsAt: bucket.resetsAt
+                        )
+                    }
+                )
+            }
+        )
     }
 
     static func isGeminiGroup(_ name: String) -> Bool {
@@ -83,7 +111,9 @@ struct MacAntigravityQuota: Equatable, Sendable {
                 return Bucket(id: id, name: name, window: window,
                               remainingFraction: fraction, resetsAt: reset)
             }
-            return buckets.isEmpty ? nil : Group(name: group.name, buckets: buckets)
+            let groupDescription = group.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalizedDescription = (groupDescription?.isEmpty == false) ? groupDescription : nil
+            return buckets.isEmpty ? nil : Group(name: group.name, description: normalizedDescription, buckets: buckets)
         }
         guard !groups.isEmpty else { throw MacAntigravityFailure.invalidReport }
         return Self(groups: groups, updatedAt: now)
@@ -110,6 +140,7 @@ struct MacAntigravityQuota: Equatable, Sendable {
 
         struct WireGroup: Decodable {
             let name: String
+            let description: String?
             let buckets: [WireBucket]
         }
 
@@ -203,6 +234,44 @@ struct MacAntigravityCLI: Sendable {
             try Task.checkCancellation()
             guard result.status == 0 else { throw Self.commandFailure(result) }
             return try MacAntigravityQuota.parse(result.stdout, now: now())
+        }
+        throw probeFailure
+    }
+
+    func resolveResumeExecutable() async throws -> URL {
+        try Task.checkCancellation()
+        let paths = [home.appendingPathComponent(".local/bin/agy")] + systemPaths.map { URL(fileURLWithPath: $0) }
+        let candidates = paths.filter(isExecutable)
+        guard !candidates.isEmpty else { throw MacAntigravityFailure.missingCLI }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AgentMeter-agy-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let environment = ["HOME": home.path, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
+        var probeFailure: MacAntigravityFailure = .unsupportedCLI
+        for candidate in candidates {
+            let executable = candidate.resolvingSymlinksInPath()
+            guard !executable.pathComponents.contains(where: { $0.lowercased().hasSuffix(".app") }) else { continue }
+            do {
+                try Task.checkCancellation()
+                let help = try await run(executable, ["--help"], directory, environment)
+                let helpText = String(decoding: help.stdout + help.stderr, as: UTF8.self)
+                guard help.status == 0,
+                      helpText.contains("--conversation"),
+                      helpText.contains("--print"),
+                      helpText.contains("--output-format") else { continue }
+                try Task.checkCancellation()
+                let version = try await run(executable, ["--version"], directory, environment)
+                guard version.status == 0, Self.supportsUsage(String(decoding: version.stdout, as: UTF8.self)) else { continue }
+                return executable
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let failure as MacAntigravityFailure {
+                probeFailure = failure
+                continue
+            }
         }
         throw probeFailure
     }
