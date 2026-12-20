@@ -61,7 +61,7 @@ Use the setup column to see which services you can connect on iPhone and which u
 
 | Data | Provider | Setup |
 | --- | --- | --- |
-| Coding-plan quota | Claude Code | Existing sign-in on your Mac |
+| Coding-plan quota | Claude Code | Signed Claude Code CLI with an existing sign-in on your Mac |
 | Coding-plan quota | Codex | Existing sign-in on your Mac |
 | Coding-plan quota | Cursor | Existing sign-in on your Mac |
 | Coding-plan quota | GitHub Copilot | GitHub token entered on Mac and stored in its Keychain |
@@ -88,6 +88,7 @@ Available metrics depend on the provider. OpenAI API and Anthropic API costs ref
 
 ### Special service setup
 
+- **Claude Code** uses the built-in `/usage` command for the default account. AgentMeter checks for an Anthropic-signed `claude` binary in `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin`, in that order. Only quota windows reported by the CLI are shown. If a report cannot be parsed, any previous reading is marked stale.
 - **Gemini:** enable **Gemini** under **Settings → Plan** on Mac (separate from **Google Antigravity** / `agy`). Choose **Gemini app / web** (default, reads 5-hour and weekly quota from `gemini.google.com/usage`, shared with the Gemini Mac app, using Chrome cookies or a manual Cookie header) or **Gemini CLI** (read-only `~/.gemini/oauth_creds.json` OAuth check via Cloud Code Assist; API key and Vertex AI modes are not supported). Syncs cleaned quota snapshots to compatible iPhone and Apple Watch apps via private iCloud; pausing clears the cloud record.
 - **Google Antigravity:** [Install the standalone CLI](https://antigravity.google/docs/cli/tutorial/) (v1.1.11 or newer), open `agy` in Terminal, and sign in with a personal Google account. Then enable **Google Antigravity** under **Settings → Plan**. AgentMeter reads remaining quota and reset times by model group through the CLI’s read-only `/usage` command. Private iCloud sync makes those readings available to compatible iPhone and Apple Watch apps on the same Apple Account. Enable monitoring on one Mac only. Turning it off clears the cloud record. If you're coming from Gemini CLI, see [Google's migration announcement](https://github.com/google-gemini/gemini-cli/discussions/27274). Enterprise plans, API billing, and purchased AI credits are outside this integration.
 - **TypeSafe API (Jev):** explicitly enable it on Mac and connect through the selected Chrome profile's console session or a manual Cookie header; an inference API key cannot replace a console session. The first connection may request Keychain access. Data stays on Mac by default; opt-in sync shares display data with iPhone, widgets and Watch without sending credentials to iCloud. See [connection, accounting and sync details](docs/TYPESAFE.md).
@@ -99,7 +100,7 @@ The Jev and Perplexity integrations use undocumented web interfaces that may cha
 
 Each collecting device queries providers using its own local credentials. AgentMeter does not send those credentials to us or write them to iCloud.
 
-- **Existing Mac sign-ins:** Claude Code credentials are read from Keychain. For Codex, AgentMeter checks Keychain and falls back to `~/.codex/auth.json` when no entry exists. Cursor and Windsurf databases and JetBrains AI quota files are opened read-only. Zed credentials are read from the matching local Keychain item and are never refreshed or modified by AgentMeter.
+- **Existing Mac sign-ins:** The Claude Code CLI handles authentication for the default account. AgentMeter never falls back to reading that account’s Keychain item. For Codex, AgentMeter checks Keychain and falls back to `~/.codex/auth.json` when no entry exists. Cursor and Windsurf databases and JetBrains AI quota files are opened read-only. Zed credentials are read from the matching local Keychain item and are never refreshed or modified by AgentMeter.
 - **TypeSafe console sessions:** automatic cookies stay in memory; manual Cookie headers use the device-local Keychain. Only the fixed TypeSafe console origin receives them, and redirects are refused. TypeSafe credentials never enter CloudKit. Opt-in Jev sync stores only display facts in a separate private record.
 - **Perplexity web sessions:** Auto cookies stay in memory; Manual credentials stay in the local Keychain. Requests go only to the fixed Perplexity credits endpoint and refuse redirects. Optional sync uses a separate private display record containing credits, timestamps and state, never cookies or profile identities.
 - **Manually entered credentials:** stored in the local Keychain, with iCloud Keychain synchronization and backup migration to another device disabled.
@@ -152,6 +153,6 @@ Every public Mac release must pass the [Mac + iPhone release checklist](docs/REL
 
 ## Disclaimer
 
-AgentMeter reads quota data from **unofficial, undocumented** Claude Code, Codex, GitHub Copilot, and [Cursor dashboard endpoints](https://github.com/Noisemaker111/openusage-opencode/blob/main/docs/providers/cursor.md), as well as Windsurf and JetBrains AI local cache formats and Zed's client API. These interfaces may change or stop working at any time. Copilot currently requires a manually supplied token and does not support GitHub Enterprise. Cursor Team uses Cursor's [official Admin API](https://docs.cursor.com/en/account/teams/admin-api) and requires an administrator-created key. Other integrations use their providers' APIs, which may also change. Using these services may be subject to each provider's terms of service. Use AgentMeter at your own risk.
+AgentMeter depends on the Claude Code CLI report format for the default account. It also reads quota data from **unofficial, undocumented** Claude Code (manually added accounts), Codex, GitHub Copilot, and [Cursor dashboard endpoints](https://github.com/Noisemaker111/openusage-opencode/blob/main/docs/providers/cursor.md), as well as Windsurf and JetBrains AI local cache formats and Zed's client API. These interfaces may change or stop working at any time. Copilot currently requires a manually supplied token and does not support GitHub Enterprise. Cursor Team uses Cursor's [official Admin API](https://docs.cursor.com/en/account/teams/admin-api) and requires an administrator-created key. Other integrations use their providers' APIs, which may also change. Using these services may be subject to each provider's terms of service. Use AgentMeter at your own risk.
 
 AgentMeter is an independent project and is **not affiliated with, endorsed by, or sponsored by** any listed provider. Provider and product names are trademarks of their respective owners.

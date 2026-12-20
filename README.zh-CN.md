@@ -61,7 +61,7 @@ brew install --cask dothinkerlab/tap/agentmeter
 
 | 数据类型 | 服务商 | 配置方式 |
 | --- | --- | --- |
-| 编程套餐额度 | Claude Code | 使用 Mac 上已有的登录 |
+| 编程套餐额度 | Claude Code | 已登录的官方签名版 Claude Code CLI |
 | 编程套餐额度 | Codex | 使用 Mac 上已有的登录 |
 | 编程套餐额度 | Cursor | 使用 Mac 上已有的登录 |
 | 编程套餐额度 | GitHub Copilot | 在 Mac 输入 GitHub Token，保存在该设备的 Keychain |
@@ -88,6 +88,7 @@ brew install --cask dothinkerlab/tap/agentmeter
 
 ### 特殊服务配置
 
+- **Claude Code** 默认账号使用 CLI 内置的 `/usage` 命令。AgentMeter 依次在 `/opt/homebrew/bin`、`/usr/local/bin` 和 `~/.local/bin` 查找由 Anthropic 签名的 `claude` 程序。只显示 CLI 返回的额度窗口。若报告解析失败，已有数据会标为陈旧。
 - **Gemini**：在 Mac 的 **设置 → Plan** 中启用 **Gemini**（与 **Google Antigravity** / `agy` 独立）。支持两种来源：**Gemini App / 网页端**（默认，通过 Chrome 会话或手动 Cookie 读取 `gemini.google.com/usage` 的 5 小时与每周额度，与 Gemini Mac App 共用）以及 **Gemini CLI**（只读 `~/.gemini/oauth_creds.json` 并通过 Cloud Code Assist 查询各模型额度；不支持 API Key 与 Vertex AI 模式）。清洗后的额度会同步至私有 iCloud 供兼容的 iPhone 与手表展示，暂停采集会清除云端记录。
 - **Google Antigravity**：[安装独立 CLI](https://antigravity.google/docs/cli/tutorial/)（v1.1.11 或更新版本），在终端运行 `agy` 并登录个人 Google 账号，再到 **设置 → Plan** 启用 **Google Antigravity**。Mac 通过 CLI 的只读 `/usage` 命令，按模型组读取剩余额度和重置时间。兼容的 iPhone 和 Apple Watch 客户端可通过同一 Apple 账户的私有 iCloud 读取这些数据。每个账户只在一台 Mac 启用采集，关闭后会清除云端记录。使用旧 Gemini CLI 的个人用户可参考 [Google 的迁移公告](https://github.com/google-gemini/gemini-cli/discussions/27274)。企业套餐、API 账单和购买的 AI Credits 不在此集成范围。
 - **TypeSafe API（Jev）**：在 Mac 显式启用，通过所选 Chrome profile 的控制台会话或手动 Cookie header 连接；推理 API key 不能替代控制台会话。首次连接可能请求 Keychain 授权。默认仅在 Mac 展示，开启同步后可向 iPhone、Widget 和 Watch 提供显示数据，凭据不进入 iCloud。详见[连接、数据口径与同步说明（英文）](docs/TYPESAFE.md)。
@@ -99,7 +100,7 @@ Jev 和 Perplexity 的网页接口未公开，可能变化或要求浏览器验�
 
 每台采集设备使用自己的本机凭据查询服务商。AgentMeter 不会将这些凭据发送给我们，也不会写入 iCloud。
 
-- **已有的 Mac 登录**：Claude Code 凭据从 Keychain 读取；Codex 优先读取 Keychain，找不到条目时读取 `~/.codex/auth.json`；Cursor 与 Windsurf 数据库和 JetBrains AI 额度文件均以只读方式打开；Zed 凭据只从同源的本机 Keychain 项目读取，AgentMeter 不刷新或修改这些凭据。
+- **已有的 Mac 登录**：Claude Code CLI 自行处理默认账号登录。采集失败时，AgentMeter 也不会回退到读取该账号的钥匙串条目。Codex 优先读取 Keychain，找不到条目时读取 `~/.codex/auth.json`。Cursor 与 Windsurf 数据库和 JetBrains AI 额度文件均以只读方式打开。Zed 凭据只从同源的本机 Keychain 项目读取，AgentMeter 不刷新或修改这些凭据。
 - **Perplexity 网页会话**：Auto Cookie 仅留内存，Manual 存设备本地 Keychain。仅请求固定积分端点并拒绝重定向；可选同步使用独立私有显示记录，只包含积分、时间和状态，不含 Cookie 或 profile 身份。
 - **手动输入的凭据**：存入本机 Keychain，关闭 iCloud Keychain 同步及通过备份迁移至其他设备的能力。
 - **私有额度同步**：仅将经过清理的编程套餐状态写入你的私有 CloudKit 数据库，例如额度窗口、重置时间、订阅档位、重置额度可用数量与数据更新状态；不包含服务商凭据或上游重置额度 ID。
@@ -151,6 +152,6 @@ open AgentMeter.xcodeproj
 
 ## 免责声明
 
-AgentMeter 从 Claude Code、Codex、GitHub Copilot 与 [Cursor Dashboard](https://github.com/Noisemaker111/openusage-opencode/blob/main/docs/providers/cursor.md) 的**非官方、未公开**端点，以及 Windsurf、JetBrains AI 的本地缓存格式和 Zed 客户端 API 读取额度数据，这些接口可能随时变动或失效。Copilot 当前要求手工提供 Token，不支持 GitHub Enterprise；Cursor Team 使用 Cursor [官方 Admin API](https://docs.cursor.com/en/account/teams/admin-api)，并要求管理员创建 key。其他集成使用各服务商 API，也可能发生变化。使用这些服务可能受各自服务商的服务条款约束，请自行承担风险。
+Claude Code 默认账号的额度采集依赖 CLI 报告格式。AgentMeter 从 Claude Code（手动添加的账号）、Codex、GitHub Copilot 与 [Cursor Dashboard](https://github.com/Noisemaker111/openusage-opencode/blob/main/docs/providers/cursor.md) 的**非官方、未公开**端点，以及 Windsurf、JetBrains AI 的本地缓存格式和 Zed 客户端 API 读取额度数据，这些接口可能随时变动或失效。Copilot 当前要求手工提供 Token，不支持 GitHub Enterprise；Cursor Team 使用 Cursor [官方 Admin API](https://docs.cursor.com/en/account/teams/admin-api)，并要求管理员创建 key。其他集成使用各服务商 API，也可能发生变化。使用这些服务可能受各自服务商的服务条款约束，请自行承担风险。
 
 AgentMeter 为独立项目，**与文中列出的任何服务商均无隶属、背书或赞助关系**。所有服务商与产品名称均为各自权利人的商标。
