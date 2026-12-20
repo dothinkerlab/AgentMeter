@@ -26,12 +26,14 @@ public struct QuotaCollector: Sendable {
         }
     }
 
+    public typealias ClaudeUsageFetcher = @Sendable () async throws -> QuotaSnapshot
     public typealias CredentialsProvider = @Sendable (ToolKind) throws -> KeychainReader.Credentials
     public typealias SnapshotFetcher = @Sendable (ToolKind, KeychainReader.Credentials) async throws -> QuotaSnapshot
     public typealias ResetCreditsFetcher = @Sendable (KeychainReader.Credentials) async throws -> RateLimitResetCredits
     public typealias Logger = @Sendable (String) -> Void
 
     let store: any QuotaStore
+    let claudeUsage: ClaudeUsageFetcher
     let credentials: CredentialsProvider
     let fetcher: SnapshotFetcher
     let resetCreditsFetcher: ResetCreditsFetcher
@@ -39,12 +41,14 @@ public struct QuotaCollector: Sendable {
 
     public init(
         store: any QuotaStore = CloudKitSync(),
+        claudeUsage: @escaping ClaudeUsageFetcher = { try await ClaudeCLIUsage.fetch() },
         credentials: @escaping CredentialsProvider = { try KeychainReader.readCredentials(tool: $0) },
         fetcher: @escaping SnapshotFetcher = QuotaCollector.defaultFetcher,
         resetCreditsFetcher: @escaping ResetCreditsFetcher = QuotaCollector.defaultResetCreditsFetcher,
         log: @escaping Logger = { _ in }
     ) {
         self.store = store
+        self.claudeUsage = claudeUsage
         self.credentials = credentials
         self.fetcher = fetcher
         self.resetCreditsFetcher = resetCreditsFetcher
@@ -61,6 +65,22 @@ public struct QuotaCollector: Sendable {
 
     public func collect(tool: ToolKind) async -> Result {
         let tag = "[\(tool.rawValue)]"
+
+        // Automatic Claude collection must terminate here on every path.
+        // Never retry with the CLI's Keychain item or a manually entered token.
+        if tool == .claudeCode {
+            do {
+                let snapshot = try await claudeUsage()
+                return await persist(snapshot, tool: tool)
+            } catch ClaudeCLIUsage.Failure.notInstalled {
+                log("\(tag) Claude CLI not installed, skipping")
+                return Result(tool: tool, outcome: .skipped, snapshot: nil)
+            } catch {
+                let reason = Self.staleReason(for: error)
+                log("\(tag) Claude CLI /usage failed (\(reason.rawValue))")
+                return await degrade(tool: tool, reason: reason, logReason: "Claude CLI /usage")
+            }
+        }
 
         let creds: KeychainReader.Credentials
         do {
@@ -90,6 +110,11 @@ public struct QuotaCollector: Sendable {
             return await degrade(tool: tool, reason: Self.staleReason(for: error), logReason: "取数失败")
         }
 
+        return await persist(snapshot, tool: tool)
+    }
+
+    private func persist(_ snapshot: QuotaSnapshot, tool: ToolKind) async -> Result {
+        let tag = "[\(tool.rawValue)]"
         do {
             try await store.save(snapshot)
             log("\(tag) ✓ 已写入")
@@ -199,6 +224,10 @@ public struct QuotaCollector: Sendable {
 
     public static func staleReason(for error: Error) -> QuotaStaleReason {
         switch error {
+        case ClaudeCLIUsage.Failure.notSignedIn: return .authExpired
+        case ClaudeCLIUsage.Failure.invalidReport, ClaudeCLIUsage.Failure.outputLimit: return .responseChanged
+        case ClaudeCLIUsage.Failure.timeout: return .networkFailure
+        case ClaudeCLIUsage.Failure.unavailable: return .endpointFailure
         case ClaudeCodeAdapter.FetchError.unauthorized,
              CodexPlanAdapter.FetchError.unauthorized,
              CursorPlanAdapter.FetchError.unauthorized,
@@ -260,7 +289,7 @@ public struct QuotaCollector: Sendable {
 
     static func source(for tool: ToolKind) -> String {
         switch tool {
-        case .claudeCode: return ClaudeCodeAdapter.source
+        case .claudeCode: return ClaudeCLIUsage.source
         case .codex: return CodexPlanAdapter.source
         case .cursor: return CursorPlanAdapter.source
         case .kimiCode: return KimiCodeAdapter.source
@@ -285,8 +314,7 @@ public struct QuotaCollector: Sendable {
     public static let defaultFetcher: SnapshotFetcher = { tool, creds in
         switch tool {
         case .claudeCode:
-            return try await ClaudeCodeAdapter().fetch(
-                accessToken: creds.accessToken, plan: creds.subscriptionType)
+            throw UnsupportedTool(tool: tool)
         case .codex:
             return try await CodexPlanAdapter().fetch(
                 accessToken: creds.accessToken, accountID: creds.accountID, plan: creds.subscriptionType)

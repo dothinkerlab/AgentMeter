@@ -1,7 +1,7 @@
 import Foundation
 import AgentMeterCore
 
-// 开发顺序第 1 步的验证工具:读 Keychain → 调 /api/oauth/usage → 打印 QuotaSnapshot。
+// Claude Code uses the same local /usage command as the menu bar collector.
 // 这是 go/no-go 关卡。端点不通或 token 取不到,直接暴露问题,不静默吞掉。
 
 func formatSnapshot(_ s: QuotaSnapshot) -> String {
@@ -66,10 +66,7 @@ func usageAndExit() -> Never {
 func fetchSnapshot(tool: ToolKind, credentials: KeychainReader.Credentials) async throws -> QuotaSnapshot {
     switch tool {
     case .claudeCode:
-        return try await ClaudeCodeAdapter().fetch(
-            accessToken: credentials.accessToken,
-            plan: credentials.subscriptionType
-        )
+        throw ProbeError.unsupportedTool(tool.rawValue)
     case .codex:
         return try await CodexPlanAdapter().fetch(
             accessToken: credentials.accessToken,
@@ -142,6 +139,17 @@ func describeFetchError(_ error: Error) -> String {
 
 guard let tool = selectedTool() else {
     usageAndExit()
+}
+
+if tool == .claudeCode {
+    do {
+        let snapshot = try await ClaudeCLIUsage.fetch()
+        print(formatSnapshot(snapshot))
+    } catch {
+        FileHandle.standardError.write(Data("Claude CLI /usage failed: \(error)\n".utf8))
+        exit(2)
+    }
+    exit(0)
 }
 
 if tool == .gemini {

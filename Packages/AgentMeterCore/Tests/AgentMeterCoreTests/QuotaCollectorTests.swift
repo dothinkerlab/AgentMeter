@@ -63,6 +63,7 @@ struct QuotaCollectorTests {
         let store = FakeStore()
         let collector = QuotaCollector(
             store: store,
+            claudeUsage: { sampleSnap(.claudeCode) },
             credentials: { _ in sampleCreds() },
             fetcher: { tool, _ in sampleSnap(tool) }
         )
@@ -89,6 +90,7 @@ struct QuotaCollectorTests {
         let store = FakeStore(preset: [.claudeCode: sampleSnap(.claudeCode)])
         let collector = QuotaCollector(
             store: store,
+            claudeUsage: { throw FetchBoom() },
             credentials: { _ in sampleCreds() },
             fetcher: { _, _ in throw FetchBoom() }
         )
@@ -121,7 +123,7 @@ struct QuotaCollectorTests {
             credentials: { _ in sampleCreds(expired: true) },
             fetcher: { tool, _ in sampleSnap(tool) }
         )
-        let result = await collector.collect(tool: .claudeCode)
+        let result = await collector.collect(tool: .cursor)
         #expect(result.outcome == .degraded)
         #expect(result.snapshot?.confidence == .unknown)
         #expect(result.snapshot?.staleReason == .authExpired)
@@ -134,7 +136,7 @@ struct QuotaCollectorTests {
             credentials: { _ in throw KeychainReader.ReadError.osStatus(-1) },
             fetcher: { tool, _ in sampleSnap(tool) }
         )
-        let result = await collector.collect(tool: .claudeCode)
+        let result = await collector.collect(tool: .cursor)
         #expect(result.outcome == .degraded)
         #expect(result.snapshot?.staleReason == .credentialReadFailed)
     }
@@ -157,6 +159,7 @@ struct QuotaCollectorTests {
         let store = FakeStore(failSave: true)
         let collector = QuotaCollector(
             store: store,
+            claudeUsage: { sampleSnap(.claudeCode) },
             credentials: { _ in sampleCreds() },
             fetcher: { tool, _ in sampleSnap(tool) }
         )
@@ -169,6 +172,7 @@ struct QuotaCollectorTests {
         let store = FakeStore()
         let collector = QuotaCollector(
             store: store,
+            claudeUsage: { throw ClaudeCLIUsage.Failure.notInstalled },
             credentials: { tool in
                 if tool == .codex { return sampleCreds() }
                 throw KeychainReader.ReadError.notFound("x")
